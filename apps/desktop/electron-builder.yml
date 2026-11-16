@@ -1,0 +1,21 @@
+# Electron 打包配置（方案已确认，流程未实现）
+# 目标：Windows ZIP 绿色免安装发布，不要求用户预装 Node.js；暂不实现自动更新。
+# Chromium 运行时按 D7 策略在桌面端首次运行时下载，不随包分发。
+# 发布流程尚未实现，配置作为后续实现的起点。
+appId: com.livebuddy.desktop
+productName: LiveBuddy
+directories:
+  output: release
+files:
+  - dist/**
+  - assets/**
+  - package.json
+# Chromium 运行时（Playwright 浏览器）与后端数据目录的独立管理将在发布阶段确定，
+# 参见 docs/decisions.md 中的开放问题。
+win:
+  target:
+    - target: zip
+      arch:
+        - x64
+  artifactName: LiveBuddy-win-${version}.zip
+asar: true

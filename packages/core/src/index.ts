@@ -1,0 +1,82 @@
+import { loadEnv, type AppEnv } from '@livebuddy/shared'
+import { AutomationRegistry } from './automation/registry'
+import { BrowserInstanceManager } from './browser/manager'
+import { createDb, type Db } from './db'
+import { LiveEventBus } from './events/bus'
+import { MonitorInstanceManager } from './instances/manager'
+import { LoginService } from './login/service'
+import { ensureAppPaths, resolveAppPaths, type AppPaths } from './paths'
+import { douyinPack } from './platforms/douyin'
+import { PlatformRegistry } from './platforms/registry'
+import { InstanceScriptRuntime } from './scripts/runtime'
+
+export interface Core {
+  env: AppEnv
+  paths: AppPaths
+  db: Db
+  events: LiveEventBus
+  platforms: PlatformRegistry
+  browsers: BrowserInstanceManager
+  instances: MonitorInstanceManager
+  automations: AutomationRegistry
+  scripts: InstanceScriptRuntime
+  login: LoginService
+  /** 释放所有资源（关闭数据库、浏览器等） */
+  dispose(): Promise<void>
+}
+
+export interface CreateCoreOptions {
+  /** 覆盖环境变量（便于测试与嵌入方注入） */
+  env?: AppEnv
+}
+
+/**
+ * 业务核心组装入口。
+ * 桌面端（Electron 内嵌）与 Docker 端（独立进程）都通过它获得同一套能力。
+ */
+export function createCore(options: CreateCoreOptions = {}): Core {
+  const env = options.env ?? loadEnv()
+  const paths = resolveAppPaths(env.LB_DATA_DIR)
+  ensureAppPaths(paths)
+
+  const db = createDb(paths)
+  const events = new LiveEventBus()
+  const platforms = new PlatformRegistry()
+  platforms.register(douyinPack)
+  const browsers = new BrowserInstanceManager(paths.profilesDir, env.LB_CHROMIUM_EXECUTABLE)
+  const instances = new MonitorInstanceManager(db, events)
+  const automations = new AutomationRegistry()
+  const scripts = new InstanceScriptRuntime()
+  const login = new LoginService({ instances, platforms, browsers, scripts, events })
+
+  return {
+    env,
+    paths,
+    db,
+    events,
+    platforms,
+    browsers,
+    instances,
+    automations,
+    scripts,
+    login,
+    async dispose() {
+      await login.disposeAll()
+      scripts.unbindAll()
+      await browsers.stopAll()
+    }
+  }
+}
+
+export * from './errors'
+export * from './paths'
+export * from './db'
+export * from './events/bus'
+export * from './platforms/types'
+export * from './platforms/registry'
+export * from './browser/manager'
+export * from './instances/manager'
+export * from './automation/registry'
+export * from './scripts/runtime'
+export * from './login/flow'
+export * from './login/service'

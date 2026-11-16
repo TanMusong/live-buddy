@@ -1,0 +1,39 @@
+{
+  "name": "livebuddy",
+  "version": "0.1.0",
+  "private": true,
+  "description": "LiveBuddy（播伴）- 多平台直播间自动化助手",
+  "license": "UNLICENSED",
+  "packageManager": "pnpm@12.21.0",
+  "engines": {
+    "node": ">=22.12.0",
+    "pnpm": ">=10"
+  },
+  "scripts": {
+    "dev": "concurrently -k -n ui,desktop -c cyan,magenta \"pnpm dev:ui\" \"pnpm dev:desktop\"",
+    "dev:ui": "pnpm --filter @livebuddy/ui dev",
+    "dev:desktop": "pnpm build:ts && pnpm --filter @livebuddy/desktop start",
+    "dev:server": "pnpm build:ts && pnpm --filter @livebuddy/server dev",
+    "dev:ts": "tsc -b -w --preserveWatchOutput",
+    "build": "pnpm build:ts && pnpm --filter @livebuddy/ui build",
+    "build:ts": "tsc -b",
+    "typecheck": "tsc -b && pnpm --filter @livebuddy/ui typecheck",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "clean": "tsc -b --clean && pnpm --filter @livebuddy/ui clean"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^26.6.6",
+    "concurrently": "^10.0.7",
+    "eslint": "^10.15.0",
+    "eslint-config-prettier": "^10.1.8",
+    "eslint-plugin-vue": "^10.12.1",
+    "prettier": "^3.10.1",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "~8.72.2",
+    "vue-eslint-parser": "^10.4.2"
+  }
+}

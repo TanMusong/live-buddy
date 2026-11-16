@@ -1,0 +1,23 @@
+:root {
+  --lb-bg: #f5f7fa;
+  --lb-ink: #303133;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--lb-bg);
+  color: var(--lb-ink);
+  font-family:
+    'PingFang SC',
+    'Microsoft YaHei',
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    sans-serif;
+}

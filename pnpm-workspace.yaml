@@ -1,0 +1,10 @@
+packages:
+  - 'apps/*'
+  - 'packages/*'
+
+# 允许执行安装脚本的依赖（下载/绑定平台二进制）
+allowBuilds:
+  better-sqlite3: true
+  electron: true
+  esbuild: true
+  playwright: true

@@ -1,0 +1,21 @@
+{
+  "name": "@livebuddy/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "LiveBuddy 桌面壳（Electron）：窗口、托盘、应用生命周期",
+  "license": "UNLICENSED",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsc -b",
+    "clean": "tsc -b --clean",
+    "start": "electron ."
+  },
+  "dependencies": {
+    "@livebuddy/core": "workspace:*",
+    "@livebuddy/server": "workspace:*",
+    "@livebuddy/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "electron": "45.3.2"
+  }
+}

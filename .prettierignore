@@ -1,0 +1,9 @@
+dist
+node_modules
+release
+data
+coverage
+pnpm-lock.yaml
+*.ico
+*.png
+docs/**/*.png

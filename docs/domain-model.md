@@ -1,0 +1,133 @@
+# 领域模型
+
+> 描述核心业务概念、实体及其关系。表结构以 `packages/core/src/db/schema.ts` 为准，本文与之一致。
+
+## 1. 概念总览
+
+```mermaid
+erDiagram
+  MONITOR_INSTANCE ||--o{ INSTANCE_LOG : "产生"
+  MONITOR_INSTANCE }o--|| PLATFORM_SCRIPT_PACK : "装配脚本包"
+  MONITOR_INSTANCE ||--|| BROWSER_PROFILE : "独占"
+  MONITOR_INSTANCE ||--o{ LIVE_EVENT : "产生"
+  LIVE_EVENT ||--o{ AUTOMATION_HANDLER : "被…消费"
+  PLATFORM_SCRIPT_PACK ||--|| LOGIN_SCRIPT : "login"
+  PLATFORM_SCRIPT_PACK ||--|| HOOK_SCRIPT : "hook"
+  PLATFORM_SCRIPT_PACK ||--|| REPLY_SCRIPT : "reply"
+```
+
+## 2. 核心概念
+
+### 监控实例（MonitorInstance）
+
+最小运行单元：**一个平台账号 + 一个直播间 + 一份独立浏览器 Profile**。
+
+| 字段                  | 说明                                      |
+| --------------------- | ----------------------------------------- |
+| id                    | UUID                                      |
+| name                  | 展示名                                    |
+| platform              | 平台脚本包 id（`platforms/` 下目录名）    |
+| roomUrl               | 直播间地址                                |
+| refreshIntervalSec    | 直播间自动刷新间隔（秒，默认 30）         |
+| accountLabel          | 平台账号展示名（可手动填写）              |
+| loginUsername         | 登录成功后从平台获取的用户名              |
+| autoReply             | 自动回复配置 `{ enabled }`（AI 形态待定） |
+| runStatus             | 实例运行状态（见下）                      |
+| liveStatus            | 直播间开播状态（见下）                    |
+| createdAt / updatedAt | ISO 时间串                                |
+
+### 运行状态 vs 开播状态（必须分开）
+
+```mermaid
+stateDiagram-v2
+  [*] --> created: 创建（平台/房间/刷新间隔）
+  created --> logging_in: 启动登录（展示二维码）
+  logging_in --> running: 扫码成功（记录用户名）
+  logging_in --> created: 扫码失败（提示前端）
+  running --> paused: 暂停
+  paused --> running: 恢复
+  running --> login_expired: 刷新时检测到登录失效
+  paused --> login_expired: 刷新时检测到登录失效
+  login_expired --> logging_in: 重新登录
+  running --> error: 出错
+  paused --> error: 出错
+  error --> logging_in: 重新登录
+  error --> running: 重试
+  created --> stopped: 停止
+  logging_in --> stopped: 停止
+  running --> stopped: 停止
+  paused --> stopped: 停止
+  login_expired --> stopped: 停止
+  error --> stopped: 停止
+  stopped --> [*]
+```
+
+- **runStatus（实例生命周期）**：`created（未登录）/ logging_in（登录中）/ running / paused / login_expired（登录失效）/ error / stopped`，合法迁移见 `packages/core/src/instances/manager.ts`。
+- **liveStatus（直播间客观状态）**：`unknown / live / offline`，由平台 hook 脚本检测写入，**不参与**运行状态机。
+- **暂停语义**（由运行时编排执行）：直播间未开播时暂停 = 暂停自动刷新；开播中暂停 = 暂停自动回复。
+- **登录失效**：自动刷新时由 hook 脚本依据 HTML 判断，实例转 `login_expired` 并暂停自动刷新，需重新登录。
+
+### 登录流程（跨平台编排）
+
+1. 实例启动登录：服务打开无头浏览器进入平台登录主页（`login.loginUrl`）。
+2. 登录脚本 `captureQrCode` 捕获网页登录二维码，编排层发 `login.qr_ready` 事件，前端展示。
+3. 编排层按周期轮询二维码：网页二维码自动刷新时（fingerprint 变化）发 `login.qr_refreshed`，同步前端更新展示。
+4. 用户扫码后，`waitScanResult` 判定结果：
+   - 成功（自动跳转）：取登录用户名写入实例（`loginUsername`），发 `login.succeeded`，实例进入 `running`；
+   - 失败（页面提示）：发 `login.failed`（含原因），向前端提示，实例退回 `created` 可重试。
+
+编排代码在 `packages/core/src/login/flow.ts`；网页细节全部由平台 login 脚本实现。
+
+### 平台脚本包（PlatformScriptPack）
+
+每个平台一个独立目录（`packages/core/src/platforms/<id>/`），包含三份脚本：
+
+| 脚本       | 职责                                                   |
+| ---------- | ------------------------------------------------------ |
+| `login.ts` | 登录主页、二维码捕获、扫码结果判定、登录失效识别       |
+| `hook.ts`  | 打开直播间、依据 HTML 判定开播、监听消息并产出统一事件 |
+| `reply.ts` | 在直播间发送弹幕/回复                                  |
+
+模板目录 `platforms/template/` 是新平台的样板；`platforms/douyin/` 已实现 login（扫码登录），hook/reply 仍为桩（**直播间网页处理逻辑尚未实现**）。
+
+### 统一事件（LiveEvent）
+
+```
+{ kind, instanceId, timestamp, payload }
+```
+
+| kind                    | payload               | 来源                       |
+| ----------------------- | --------------------- | -------------------------- |
+| instance.status_changed | runStatus             | 实例管理器                 |
+| live.status_changed     | liveStatus            | hook 脚本检测              |
+| login.qr_ready          | image                 | 登录编排                   |
+| login.qr_refreshed      | image                 | 登录编排（二维码自动刷新） |
+| login.succeeded         | username              | 登录编排                   |
+| login.failed            | reason                | 登录编排                   |
+| login.expired           | —                     | 刷新检测到登录失效         |
+| chat.message            | user, content         | hook 脚本监听（未实现）    |
+| viewer.joined           | user                  | hook 脚本监听（未实现）    |
+| gift.received           | user, giftName, count | hook 脚本监听（未实现）    |
+| automation.executed     | handler, action       | 自动化处理器（未实现）     |
+| error                   | message               | 任意模块                   |
+
+事件经 WebSocket 推送给前端（登录二维码展示依赖此通道）。
+
+### 自动化处理器（AutomationHandler）
+
+契约：`name` + `interestedKinds` + `handle(event)`。规划中的处理器（均未实现）：欢迎观众、感谢礼物、轮播消息、AI 自动回复。回复动作通过平台 `reply` 脚本的 `sendChat` 执行；AI 形态与轮播调度设计待用户安排。
+
+### 实例脚本运行环境（InstanceScriptRuntime）
+
+把实例所属平台的脚本包装配到该实例（bind / get / unbind），即「实例注入脚本」的落点；不包含网页处理逻辑。
+
+### 实例日志（InstanceLogEntry）
+
+`id / instanceId / level / message / createdAt`，表 `instance_logs` 已建，写入通道尚未实现。
+
+## 3. 数据表
+
+- `instances`：实例主表（含 `refresh_interval_sec`、`login_username`、`auto_reply_enabled`）。
+- `instance_logs`：实例日志，外键级联删除。
+
+SQLite 单文件（`data/livebuddy.db`，WAL 模式）；每实例浏览器 Profile 在 `data/profiles/<id>/`，与数据库分离，登录态随 Profile 保活。

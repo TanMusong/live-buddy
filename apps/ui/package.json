@@ -1,0 +1,26 @@
+{
+  "name": "@livebuddy/ui",
+  "version": "0.1.0",
+  "private": true,
+  "description": "LiveBuddy 管理界面（Vue 3 + Element Plus）",
+  "license": "UNLICENSED",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "vue-tsc --noEmit",
+    "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\""
+  },
+  "dependencies": {
+    "@livebuddy/shared": "workspace:*",
+    "element-plus": "^2.14.8",
+    "pinia": "^3.0.4",
+    "vue": "^3.5.45",
+    "vue-router": "^4.6.5"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^6.0.11",
+    "vite": "^7.3.8",
+    "vue-tsc": "^3.0.8"
+  }
+}

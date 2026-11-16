@@ -1,0 +1,18 @@
+services:
+  livebuddy:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    container_name: livebuddy
+    ports:
+      - '3789:3789'
+    environment:
+      LB_API_HOST: 0.0.0.0
+      LB_API_PORT: '3789'
+      LB_DATA_DIR: /data
+    volumes:
+      - livebuddy-data:/data
+    restart: unless-stopped
+
+volumes:
+  livebuddy-data:

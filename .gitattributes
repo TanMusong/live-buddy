@@ -1,0 +1,11 @@
+# 文本文件统一使用 LF，避免 Windows/Linux 协作时的换行差异
+* text=auto eol=lf
+
+*.png binary
+*.ico binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.woff2 binary
+*.node binary

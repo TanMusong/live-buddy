@@ -1,0 +1,190 @@
+import {
+  createId,
+  nowIso,
+  type AutoReplyConfig,
+  type InstanceRunStatus,
+  type LiveStatus,
+  type MonitorInstance
+} from '@livebuddy/shared'
+import { eq } from 'drizzle-orm'
+import type { Db } from '../db'
+import { instances } from '../db'
+import { AppError } from '../errors'
+import type { LiveEventBus } from '../events/bus'
+
+export interface CreateInstanceInput {
+  name: string
+  platform: string
+  roomUrl: string
+  /** 直播间自动刷新间隔（秒），默认 30 */
+  refreshIntervalSec?: number
+  accountLabel?: string
+}
+
+const DEFAULT_REFRESH_INTERVAL_SEC = 30
+
+const RUN_STATUS_TRANSITIONS: Record<InstanceRunStatus, InstanceRunStatus[]> = {
+  // 创建完成（未登录）→ 启动登录流程
+  created: ['logging_in', 'stopped'],
+  // 登录中：扫码成功进入运行；扫码失败退回未登录；用户可直接停止
+  logging_in: ['running', 'created', 'stopped'],
+  // 运行中：可暂停；刷新时检测到登录失效；出错；停止
+  running: ['paused', 'login_expired', 'error', 'stopped'],
+  // 暂停：恢复运行；同样可能检测到登录失效
+  paused: ['running', 'login_expired', 'error', 'stopped'],
+  // 登录失效：自动刷新已暂停，只能重新登录或停止
+  login_expired: ['logging_in', 'stopped'],
+  error: ['logging_in', 'running', 'stopped'],
+  stopped: []
+}
+
+/**
+ * 监控实例生命周期管理：创建 / 删除 / 暂停 / 恢复 / 登录状态流转。
+ * 只管理实例自身状态，不负责直播间网页处理（由平台脚本包承担）。
+ *
+ * 暂停语义（由运行时编排执行，此处只做状态记录）：
+ * - 直播间未开播时暂停 = 暂停自动刷新
+ * - 直播间开播中暂停 = 暂停自动回复
+ */
+export class MonitorInstanceManager {
+  constructor(
+    private readonly db: Db,
+    private readonly events: LiveEventBus
+  ) {}
+
+  list(): MonitorInstance[] {
+    return this.db.select().from(instances).all().map(toModel)
+  }
+
+  get(id: string): MonitorInstance | undefined {
+    const row = this.db.select().from(instances).where(eq(instances.id, id)).get()
+    return row ? toModel(row) : undefined
+  }
+
+  create(input: CreateInstanceInput): MonitorInstance {
+    const now = nowIso()
+    const record = {
+      id: createId(),
+      name: input.name,
+      platform: input.platform,
+      roomUrl: input.roomUrl,
+      refreshIntervalSec: input.refreshIntervalSec ?? DEFAULT_REFRESH_INTERVAL_SEC,
+      accountLabel: input.accountLabel ?? '',
+      loginUsername: '',
+      autoReplyEnabled: false,
+      runStatus: 'created' as const,
+      liveStatus: 'unknown' as const,
+      createdAt: now,
+      updatedAt: now
+    }
+    this.db.insert(instances).values(record).run()
+    return toModel(record)
+  }
+
+  remove(id: string): void {
+    this.db.delete(instances).where(eq(instances.id, id)).run()
+  }
+
+  /** 实例运行状态流转（含合法迁移校验），并广播事件 */
+  setRunStatus(id: string, runStatus: InstanceRunStatus): MonitorInstance {
+    const current = this.require(id)
+    const allowed = RUN_STATUS_TRANSITIONS[current.runStatus]
+    if (!allowed.includes(runStatus)) {
+      throw new AppError(`非法状态迁移: ${current.runStatus} -> ${runStatus}`, 409)
+    }
+    const updated = this.applyPatch(id, { runStatus })
+    this.events.emit({
+      kind: 'instance.status_changed',
+      instanceId: id,
+      timestamp: Date.now(),
+      payload: { runStatus }
+    })
+    return updated
+  }
+
+  /** 直播间开播状态（与实例运行状态无关） */
+  setLiveStatus(id: string, liveStatus: LiveStatus): MonitorInstance {
+    const updated = this.applyPatch(id, { liveStatus })
+    this.events.emit({
+      kind: 'live.status_changed',
+      instanceId: id,
+      timestamp: Date.now(),
+      payload: { liveStatus }
+    })
+    return updated
+  }
+
+  /** 登录成功后记录平台用户名 */
+  setLoginUsername(id: string, loginUsername: string): MonitorInstance {
+    return this.applyPatch(id, { loginUsername })
+  }
+
+  /** 修改自动回复配置 */
+  updateAutoReply(id: string, config: AutoReplyConfig): MonitorInstance {
+    return this.applyPatch(id, { autoReply: config })
+  }
+
+  /** 刷新直播间时检测到登录失效：转状态并暂停自动刷新 */
+  markLoginExpired(id: string): MonitorInstance {
+    const updated = this.setRunStatus(id, 'login_expired')
+    this.events.emit({
+      kind: 'login.expired',
+      instanceId: id,
+      timestamp: Date.now(),
+      payload: {}
+    })
+    return updated
+  }
+
+  private require(id: string): MonitorInstance {
+    const found = this.get(id)
+    if (!found) {
+      throw new AppError(`实例不存在: ${id}`, 404)
+    }
+    return found
+  }
+
+  private applyPatch(
+    id: string,
+    patch: Partial<
+      Pick<
+        MonitorInstance,
+        'runStatus' | 'liveStatus' | 'loginUsername' | 'refreshIntervalSec' | 'autoReply'
+      >
+    >
+  ): MonitorInstance {
+    const columnPatch: Record<string, unknown> = {}
+    for (const [key, value] of Object.entries(patch)) {
+      if (key === 'autoReply') {
+        columnPatch.autoReplyEnabled = (value as AutoReplyConfig).enabled
+      } else {
+        columnPatch[key] = value
+      }
+    }
+    this.db
+      .update(instances)
+      .set({ ...columnPatch, updatedAt: nowIso() })
+      .where(eq(instances.id, id))
+      .run()
+    return this.require(id)
+  }
+}
+
+type InstanceRow = typeof instances.$inferSelect
+
+function toModel(row: InstanceRow): MonitorInstance {
+  return {
+    id: row.id,
+    name: row.name,
+    platform: row.platform,
+    roomUrl: row.roomUrl,
+    refreshIntervalSec: row.refreshIntervalSec,
+    accountLabel: row.accountLabel,
+    loginUsername: row.loginUsername,
+    autoReply: { enabled: row.autoReplyEnabled },
+    runStatus: row.runStatus,
+    liveStatus: row.liveStatus,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt
+  }
+}

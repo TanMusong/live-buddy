@@ -1,0 +1,51 @@
+import type { ApiError, ApiHealth, MonitorInstance } from '@livebuddy/shared'
+
+export interface PlatformInfo {
+  id: string
+  displayName: string
+}
+
+export interface CreateInstanceInput {
+  name: string
+  platform: string
+  roomUrl: string
+  refreshIntervalSec?: number
+  accountLabel?: string
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(path, init)
+  if (!res.ok) {
+    let message = `请求失败: ${res.status}`
+    try {
+      const body = (await res.json()) as Partial<ApiError>
+      if (body.message) {
+        message = body.message
+      }
+    } catch {
+      // 响应不是 JSON，保留默认信息
+    }
+    throw new Error(message)
+  }
+  if (res.status === 204) {
+    return undefined as T
+  }
+  return (await res.json()) as T
+}
+
+export const api = {
+  health: () => request<ApiHealth>('/api/health'),
+  listPlatforms: () => request<PlatformInfo[]>('/api/platforms'),
+  listInstances: () => request<MonitorInstance[]>('/api/instances'),
+  createInstance: (input: CreateInstanceInput) =>
+    request<MonitorInstance>('/api/instances', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input)
+    }),
+  deleteInstance: (id: string) => request<void>(`/api/instances/${id}`, { method: 'DELETE' }),
+  startLogin: (id: string) =>
+    request<{ status: string }>(`/api/instances/${id}/login`, {
+      method: 'POST'
+    })
+}
