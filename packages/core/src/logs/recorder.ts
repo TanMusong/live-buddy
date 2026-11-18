@@ -1,0 +1,108 @@
+import { desc, eq } from 'drizzle-orm'
+import { createId, nowIso, type LiveEvent, type LogLevel, type LogRecord } from '@livebuddy/shared'
+import type { Db } from '../db'
+import { instanceLogs, instances } from '../db'
+import type { LiveEventBus } from '../events/bus'
+
+const STATUS_LABELS: Record<string, string> = {
+  created: '未登录',
+  logging_in: '登录中',
+  running: '运行',
+  paused: '暂停',
+  login_expired: '登录失效',
+  error: '错误',
+  stopped: '已停止'
+}
+
+const LIVE_LABELS: Record<string, string> = {
+  live: '直播中',
+  offline: '未开播',
+  unknown: '开播状态未知'
+}
+
+/**
+ * 运行日志记录器：把关键生命周期与登录事件落库（instance_logs），
+ * 供管理界面「最近运行日志」展示。仅记录节点事件，不写高频流水。
+ */
+export class LogRecorder {
+  constructor(private readonly db: Db) {}
+
+  /** 订阅事件总线，自动记录状态与登录事件 */
+  attach(bus: LiveEventBus): void {
+    bus.on('*', (event) => this.recordEvent(event))
+  }
+
+  append(instanceId: string, message: string, level: LogLevel = 'info'): void {
+    // 实例可能已被删除（日志外键级联），此时忽略
+    const exists = this.db.select().from(instances).where(eq(instances.id, instanceId)).get()
+    if (!exists) {
+      return
+    }
+    this.db
+      .insert(instanceLogs)
+      .values({ id: createId(), instanceId, level, message, createdAt: nowIso() })
+      .run()
+  }
+
+  recent(limit = 20): LogRecord[] {
+    const rows = this.db
+      .select()
+      .from(instanceLogs)
+      .orderBy(desc(instanceLogs.createdAt))
+      .limit(limit)
+      .all()
+    return rows.map((row) => {
+      const instance = this.db
+        .select()
+        .from(instances)
+        .where(eq(instances.id, row.instanceId))
+        .get()
+      return {
+        id: row.id,
+        instanceId: row.instanceId,
+        instanceName: instance?.name ?? '未知实例',
+        level: row.level,
+        message: row.message,
+        createdAt: row.createdAt
+      }
+    })
+  }
+
+  private recordEvent(event: LiveEvent): void {
+    const entry = this.eventToLog(event)
+    if (entry) {
+      this.append(event.instanceId, entry.message, entry.level)
+    }
+  }
+
+  private eventToLog(event: LiveEvent): { message: string; level: LogLevel } | null {
+    switch (event.kind) {
+      case 'instance.status_changed': {
+        const label = STATUS_LABELS[event.payload.runStatus] ?? event.payload.runStatus
+        const level: LogLevel =
+          event.payload.runStatus === 'login_expired' || event.payload.runStatus === 'error'
+            ? 'warn'
+            : 'info'
+        return { message: `状态变更为「${label}」`, level }
+      }
+      case 'live.status_changed':
+        return {
+          message: `开播状态变更为「${LIVE_LABELS[event.payload.liveStatus] ?? event.payload.liveStatus}」`,
+          level: 'info'
+        }
+      case 'login.scanned':
+        return { message: '已扫码，等待手机确认', level: 'info' }
+      case 'login.succeeded':
+        return {
+          message: `登录成功${event.payload.username ? `：${event.payload.username}` : ''}`,
+          level: 'info'
+        }
+      case 'login.failed':
+        return { message: `登录失败：${event.payload.reason}`, level: 'warn' }
+      case 'login.expired':
+        return { message: '登录失效，需重新登录', level: 'warn' }
+      default:
+        return null
+    }
+  }
+}

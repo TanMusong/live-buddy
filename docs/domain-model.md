@@ -38,6 +38,8 @@ erDiagram
 
 ### 运行状态 vs 开播状态（必须分开）
 
+界面展示为**组合状态**（用户规范）：未登录 / 暂停 / 运行且直播中 / 运行且未开播 / 登录失效 / 错误——存储与事件层面两者仍分开管理。
+
 ```mermaid
 stateDiagram-v2
   [*] --> created: 创建（平台/房间/刷新间隔）
@@ -137,7 +139,7 @@ stateDiagram-v2
 
 ### 实例日志（InstanceLogEntry）
 
-`id / instanceId / level / message / createdAt`，表 `instance_logs` 已建，写入通道尚未实现。
+`id / instanceId / level / message / createdAt`，表 `instance_logs` 已建。`LogRecorder` 订阅事件总线，记录生命周期与登录节点事件（创建、状态变更、开播状态变更、扫码/登录成功/失败/失效），供「最近运行日志」面板展示；实例删除时日志随外键级联清理。
 
 ## 3. 数据表
 

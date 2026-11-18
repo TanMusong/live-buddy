@@ -100,12 +100,19 @@ function registerRoutes(app: FastifyInstance): void {
 
   app.get('/api/instances', async () => app.core.instances.list())
 
+  app.get('/api/logs', async (req) => {
+    const { limit } = req.query as { limit?: string }
+    const parsed = limit ? Number.parseInt(limit, 10) : 20
+    return app.core.logs.recent(Number.isFinite(parsed) ? Math.min(parsed, 100) : 20)
+  })
+
   app.post('/api/instances', async (req, reply) => {
     const body = createInstanceSchema.parse(req.body)
     if (!app.core.platforms.has(body.platform)) {
       throw new AppError(`未知平台: ${body.platform}`, 400)
     }
     const created = app.core.instances.create(body)
+    app.core.logs.append(created.id, '实例已创建')
     reply.code(201)
     return created
   })

@@ -1,11 +1,12 @@
 import { ref } from 'vue'
 import { defineStore } from 'pinia'
-import type { ApiHealth, MonitorInstance } from '@livebuddy/shared'
+import type { ApiHealth, LogRecord, MonitorInstance } from '@livebuddy/shared'
 import { api, type CreateInstanceInput, type PlatformInfo } from '@/api/client'
 
 export const useAppStore = defineStore('app', () => {
   const health = ref<ApiHealth | null>(null)
   const instances = ref<MonitorInstance[]>([])
+  const logs = ref<LogRecord[]>([])
   const platforms = ref<PlatformInfo[]>([])
   const loading = ref(false)
   const error = ref<string | null>(null)
@@ -14,9 +15,14 @@ export const useAppStore = defineStore('app', () => {
     loading.value = true
     error.value = null
     try {
-      const [healthData, instanceList] = await Promise.all([api.health(), api.listInstances()])
+      const [healthData, instanceList, logList] = await Promise.all([
+        api.health(),
+        api.listInstances(),
+        api.listLogs()
+      ])
       health.value = healthData
       instances.value = instanceList
+      logs.value = logList
     } catch (e) {
       error.value = e instanceof Error ? e.message : String(e)
     } finally {
@@ -50,6 +56,7 @@ export const useAppStore = defineStore('app', () => {
   return {
     health,
     instances,
+    logs,
     platforms,
     loading,
     error,

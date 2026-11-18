@@ -4,6 +4,7 @@ import { BrowserInstanceManager } from './browser/manager'
 import { createDb, type Db } from './db'
 import { LiveEventBus } from './events/bus'
 import { MonitorInstanceManager } from './instances/manager'
+import { LogRecorder } from './logs/recorder'
 import { LoginService } from './login/service'
 import { ensureAppPaths, resolveAppPaths, type AppPaths } from './paths'
 import { douyinPack } from './platforms/douyin'
@@ -21,6 +22,7 @@ export interface Core {
   automations: AutomationRegistry
   scripts: InstanceScriptRuntime
   login: LoginService
+  logs: LogRecorder
   /** 释放所有资源（关闭数据库、浏览器等） */
   dispose(): Promise<void>
 }
@@ -48,6 +50,8 @@ export function createCore(options: CreateCoreOptions = {}): Core {
   const automations = new AutomationRegistry()
   const scripts = new InstanceScriptRuntime()
   const login = new LoginService({ instances, platforms, browsers, scripts, events })
+  const logs = new LogRecorder(db)
+  logs.attach(events)
 
   return {
     env,
@@ -60,6 +64,7 @@ export function createCore(options: CreateCoreOptions = {}): Core {
     automations,
     scripts,
     login,
+    logs,
     async dispose() {
       await login.disposeAll()
       scripts.unbindAll()
@@ -80,3 +85,4 @@ export * from './automation/registry'
 export * from './scripts/runtime'
 export * from './login/flow'
 export * from './login/service'
+export * from './logs/recorder'

@@ -73,7 +73,7 @@ docker/           Dockerfile 与 compose
 - **监控实例（MonitorInstance）**：最小运行单元 = 一个平台账号 + 一个直播间 + 一份独立浏览器 Profile；创建时指定平台、直播间 URL、刷新间隔（`refreshIntervalSec`）。
 - **运行状态（InstanceRunStatus）**：`created（未登录）→ logging_in（扫码中）→ running ⇄ paused`，`running/paused → login_expired（登录失效，暂停自动刷新）`；迁移合法性在 `MonitorInstanceManager` 中校验。
 - **暂停语义**：未开播时暂停 = 暂停自动刷新；开播中暂停 = 暂停自动回复（由运行时编排执行）。
-- **开播状态（LiveStatus）**：`unknown / live / offline`，由 hook 脚本检测，与运行状态无关。
+- **开播状态（LiveStatus）**：`unknown / live / offline`，由 hook 脚本检测，与运行状态无关。界面展示为组合状态：未登录 / 暂停 / 运行且直播中 / 运行且未开播 / 登录失效 / 错误。
 - **统一事件（LiveEvent）**：`kind + instanceId + timestamp + payload`，是平台脚本与自动化之间的唯一语言；登录二维码/扫码结果经 WebSocket 同步前端。
 - **平台脚本包（PlatformScriptPack）**：每平台一个目录，含 `login`（登录/二维码/登录失效识别）、`hook`（开播判定、消息监听）、`reply`（发弹幕）三份脚本；模板 `platforms/template/`。
 - **登录流程**：`login/flow.ts` 编排——进登录页 → 轮询捕获二维码（自动刷新即重发事件）→ 扫码成功取用户名 / 失败提示前端。
@@ -152,4 +152,4 @@ pnpm --filter @livebuddy/core db:generate   # 修改 schema 后生成迁移（�
 - Electron 生产打包流程未执行（方案已定：electron-builder + ZIP，见 `apps/desktop/electron-builder.yml`）。
 - 桌面端「首次运行下载 Chromium」机制未实现（策略见 D7）。
 - Docker 镜像（Dockerfile 已含构建期下载 Chromium，但未在 CI 中构建验证）。
-- 持久化日志（目前只有内存/控制台日志与 `instance_logs` 表结构）。
+- 持久化日志仅覆盖生命周期与登录节点事件（`LogRecorder` → `instance_logs`）；消息流水日志未实现。

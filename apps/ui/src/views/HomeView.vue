@@ -16,6 +16,11 @@ const loginVisible = ref(false)
 const configVisible = ref(false)
 const configInstance = ref<MonitorInstance | null>(null)
 
+// 工具栏：状态 Tab / 搜索 / 平台筛选
+const statusTab = ref<'all' | 'running' | 'paused'>('all')
+const search = ref('')
+const platformFilter = ref('')
+
 onMounted(() => {
   void store.refresh()
   void store.loadPlatforms()
@@ -25,24 +30,59 @@ const totalCount = computed(() => store.instances.length)
 const runningCount = computed(() => store.instances.filter((i) => i.runStatus === 'running').length)
 const pausedCount = computed(() => store.instances.filter((i) => i.runStatus === 'paused').length)
 
-const statusMap: Record<string, { label: string; dot: string }> = {
-  created: { label: '未登录', dot: 'gray-dot' },
-  logging_in: { label: '登录中', dot: 'blue-dot' },
-  running: { label: '监控运行中', dot: 'green-dot' },
-  paused: { label: '已暂停', dot: 'amber-dot' },
-  login_expired: { label: '登录失效', dot: 'red-dot' },
-  error: { label: '运行异常', dot: 'red-dot' },
-  stopped: { label: '已停止', dot: 'gray-dot' }
+const filteredInstances = computed(() => {
+  const keyword = search.value.trim().toLowerCase()
+  return store.instances.filter((instance) => {
+    if (statusTab.value === 'running' && instance.runStatus !== 'running') {
+      return false
+    }
+    if (statusTab.value === 'paused' && instance.runStatus !== 'paused') {
+      return false
+    }
+    if (platformFilter.value && instance.platform !== platformFilter.value) {
+      return false
+    }
+    if (
+      keyword &&
+      !instance.name.toLowerCase().includes(keyword) &&
+      !instance.roomUrl.toLowerCase().includes(keyword)
+    ) {
+      return false
+    }
+    return true
+  })
+})
+
+/** 实例状态 = 运行状态 × 开播状态 的组合语义 */
+interface StatusView {
+  label: string
+  dot: string
+  desc: string
 }
 
-const liveMap: Record<string, string> = {
-  live: '直播中',
-  offline: '未开播',
-  unknown: '开播状态未知'
-}
-
-function statusOf(instance: MonitorInstance): { label: string; dot: string } {
-  return statusMap[instance.runStatus] ?? { label: instance.runStatus, dot: 'gray-dot' }
+function statusOf(instance: MonitorInstance): StatusView {
+  switch (instance.runStatus) {
+    case 'created':
+      return { label: '未登录', dot: 'gray-dot', desc: '待扫码登录' }
+    case 'logging_in':
+      return { label: '未登录', dot: 'blue-dot', desc: '扫码登录中' }
+    case 'paused':
+      return {
+        label: '暂停',
+        dot: 'amber-dot',
+        desc: instance.liveStatus === 'live' ? '已暂停自动回复' : '已暂停自动刷新'
+      }
+    case 'running':
+      return instance.liveStatus === 'live'
+        ? { label: '运行且直播中', dot: 'green-dot', desc: '已连接' }
+        : { label: '运行且未开播', dot: 'amber-dot', desc: '等待开播' }
+    case 'login_expired':
+      return { label: '登录失效', dot: 'red-dot', desc: '需重新登录' }
+    case 'error':
+      return { label: '错误', dot: 'red-dot', desc: '需要处理' }
+    default:
+      return { label: '已停止', dot: 'gray-dot', desc: '' }
+  }
 }
 
 function platformIcon(platform: string): string {
@@ -61,6 +101,14 @@ function canLogin(runStatus: string): boolean {
     runStatus === 'login_expired' ||
     runStatus === 'error'
   )
+}
+
+function formatTime(iso: string): string {
+  return new Date(iso).toLocaleTimeString('zh-CN', { hour12: false })
+}
+
+function onPlatformFilter(command: string): void {
+  platformFilter.value = command
 }
 
 function openConfig(instance: MonitorInstance): void {
@@ -170,17 +218,68 @@ async function removeInstance(id: string, name: string): Promise<void> {
 
     <div class="section-head">
       <div class="section-title">
-        我的实例 <span class="section-count">{{ totalCount }}</span>
+        我的实例 <span class="section-count">{{ filteredInstances.length }}</span>
       </div>
       <div class="section-meta">状态自动更新</div>
     </div>
 
-    <div v-if="store.instances.length === 0" class="empty-panel">
-      暂无监控实例，点击「创建实例」开始
+    <div class="toolbar">
+      <div class="tabs">
+        <div class="tab" :class="{ selected: statusTab === 'all' }" @click="statusTab = 'all'">
+          全部实例
+        </div>
+        <div
+          class="tab"
+          :class="{ selected: statusTab === 'running' }"
+          @click="statusTab = 'running'"
+        >
+          运行中
+        </div>
+        <div
+          class="tab"
+          :class="{ selected: statusTab === 'paused' }"
+          @click="statusTab = 'paused'"
+        >
+          已暂停
+        </div>
+      </div>
+      <div class="toolbar-right">
+        <div class="search">
+          <svg viewBox="0 0 24 24">
+            <circle cx="10.8" cy="10.8" r="6.8" />
+            <path d="m16 16 4.5 4.5" />
+          </svg>
+          <input v-model="search" type="text" placeholder="搜索实例名称或房间号" />
+        </div>
+        <el-dropdown @command="onPlatformFilter">
+          <button class="filter-btn" :class="{ active: platformFilter }">
+            <svg viewBox="0 0 24 24">
+              <path d="M4 6h16M7 12h10M10 18h4" />
+            </svg>
+            {{ platformFilter ? store.platformName(platformFilter) : '筛选' }}
+          </button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item command="">全部平台</el-dropdown-item>
+              <el-dropdown-item v-for="p in store.platforms" :key="p.id" :command="p.id">
+                {{ p.displayName }}
+              </el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
+      </div>
+    </div>
+
+    <div v-if="filteredInstances.length === 0" class="empty-panel">
+      {{
+        store.instances.length === 0
+          ? '暂无监控实例，点击「创建实例」开始'
+          : '没有符合筛选条件的实例'
+      }}
     </div>
 
     <div class="instance-list">
-      <article v-for="instance in store.instances" :key="instance.id" class="instance">
+      <article v-for="instance in filteredInstances" :key="instance.id" class="instance">
         <div class="instance-main">
           <div class="platform-icon" :class="platformIconClass(instance.platform)">
             {{ platformIcon(instance.platform) }}
@@ -198,7 +297,7 @@ async function removeInstance(id: string, name: string): Promise<void> {
             <span class="dot" :class="statusOf(instance).dot"></span>
             {{ statusOf(instance).label }}
           </div>
-          <div class="status-desc">{{ liveMap[instance.liveStatus] ?? instance.liveStatus }}</div>
+          <div class="status-desc">{{ statusOf(instance).desc }}</div>
         </div>
 
         <div class="activity">
@@ -221,6 +320,20 @@ async function removeInstance(id: string, name: string): Promise<void> {
         </div>
       </article>
     </div>
+
+    <section class="panel">
+      <div class="panel-head">
+        <div class="panel-title">最近运行日志</div>
+        <div class="section-meta">状态自动更新</div>
+      </div>
+      <div v-if="store.logs.length === 0" class="log-empty">暂无日志</div>
+      <div v-for="log in store.logs" :key="log.id" class="log-row">
+        <div class="log-time">{{ formatTime(log.createdAt) }}</div>
+        <div class="log-message">
+          <em>{{ log.instanceName }}</em> · {{ log.message }}
+        </div>
+      </div>
+    </section>
 
     <CreateInstanceDialog v-model="createVisible" @created="store.refresh()" />
     <LoginQrDialog v-model="loginVisible" @retry="retryLogin" @succeeded="store.refresh()" />
@@ -372,6 +485,114 @@ async function removeInstance(id: string, name: string): Promise<void> {
 .section-meta {
   font-size: 11px;
   color: var(--lb-muted);
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+  gap: 12px;
+}
+
+.tabs {
+  display: flex;
+  gap: 4px;
+  background: #171a20;
+  border: 1px solid var(--lb-border-soft);
+  padding: 3px;
+  border-radius: 8px;
+}
+
+.tab {
+  padding: 6px 11px;
+  color: #8e94a1;
+  font-size: 11px;
+  border-radius: 6px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.tab:hover {
+  color: var(--lb-text);
+}
+
+.tab.selected {
+  color: #e4e2ff;
+  background: #292638;
+}
+
+.toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.search {
+  width: 208px;
+  border: 1px solid #2b3039;
+  background: #171a20;
+  border-radius: 8px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  color: #747b88;
+  font-size: 11px;
+}
+
+.search svg {
+  width: 14px;
+  height: 14px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.8;
+  flex-shrink: 0;
+}
+
+.search input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--lb-text);
+  font-size: 11px;
+  font-family: inherit;
+}
+
+.search input::placeholder {
+  color: #747b88;
+}
+
+.filter-btn {
+  height: 32px;
+  border: 1px solid #2b3039;
+  background: #171a20;
+  border-radius: 8px;
+  padding: 0 10px;
+  color: #a2a8b3;
+  font-size: 11px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.filter-btn svg {
+  width: 13px;
+  height: 13px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.7;
+}
+
+.filter-btn:hover,
+.filter-btn.active {
+  color: var(--lb-text);
+  border-color: #3a3556;
 }
 
 .empty-panel {
@@ -546,5 +767,60 @@ async function removeInstance(id: string, name: string): Promise<void> {
 
 .lb-action.primary:hover {
   background: #322e4a;
+}
+
+.panel {
+  border: 1px solid var(--lb-border);
+  background: var(--lb-panel);
+  border-radius: var(--lb-radius);
+  padding: 16px 17px;
+  margin-top: 21px;
+}
+
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 13px;
+}
+
+.panel-title {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.log-empty {
+  color: var(--lb-subtle);
+  font-size: 11px;
+  padding: 10px 0;
+}
+
+.log-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 7px 0;
+  border-bottom: 1px solid #242831;
+  font-size: 10px;
+}
+
+.log-row:last-child {
+  border-bottom: 0;
+}
+
+.log-time {
+  color: #69717d;
+  font-variant-numeric: tabular-nums;
+  flex: 0 0 48px;
+}
+
+.log-message {
+  color: #aeb4bf;
+  line-height: 1.45;
+}
+
+.log-message em {
+  color: #d1d5dd;
+  font-style: normal;
 }
 </style>

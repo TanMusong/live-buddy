@@ -1,4 +1,10 @@
-import type { ApiError, ApiHealth, MonitorInstance, PlatformConfig } from '@livebuddy/shared'
+import type {
+  ApiError,
+  ApiHealth,
+  LogRecord,
+  MonitorInstance,
+  PlatformConfig
+} from '@livebuddy/shared'
 
 export interface PlatformInfo {
   id: string
@@ -56,5 +62,6 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ config })
     }),
-  getSettings: () => request<{ aiConfigured: boolean }>('/api/settings')
+  getSettings: () => request<{ aiConfigured: boolean }>('/api/settings'),
+  listLogs: () => request<LogRecord[]>('/api/logs?limit=20')
 }
