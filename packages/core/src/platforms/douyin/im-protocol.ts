@@ -14,6 +14,8 @@
  *   尚无真实样本校准——调用侧以图鉴校验 giftId，校验不过回退 DOM 解析）
  */
 
+import { extractBadgeLevels } from './badges'
+
 export interface ImUser {
   id: string
   nickname: string
@@ -22,6 +24,8 @@ export interface ImUser {
   level?: number
   /** 粉丝团等级 */
   fanLevel?: number
+  /** 全部疑似徽章图 URL（未识别的由 hook 告警，供补充匹配规则） */
+  badges: string[]
 }
 
 export type ImEvent =
@@ -119,17 +123,12 @@ export function decodeUser(bytes: Buffer): ImUser | null {
       return null
     }
     const id = typeof idField.value === 'bigint' ? idField.value.toString() : String(idField.value)
-    const source = bytes.toString('latin1')
-    const grade =
-      /new_user_grade_level[^/]*?_(\d+)\./i.exec(source) ??
-      /league_icon_level_(\d+)\./i.exec(source)
-    const fan = /fansclub_level[^/]*?_(\d+)\./i.exec(source)
+    const levels = extractBadgeLevels(bytes.toString('latin1'))
     return {
       id,
       nickname,
       displayId: stringOf(fields.find((f) => f.field === 38)),
-      ...(grade ? { level: Number.parseInt(grade[1], 10) } : {}),
-      ...(fan ? { fanLevel: Number.parseInt(fan[1], 10) } : {})
+      ...levels
     }
   } catch {
     return null

@@ -78,6 +78,9 @@ body {
   background: var(--lb-bg);
   color: var(--lb-text);
   font-family:
+    'Noto Sans SC Variable',
+    'Source Han Sans SC',
+    'Noto Sans CJK SC',
     Inter,
     'Segoe UI',
     'Microsoft YaHei',

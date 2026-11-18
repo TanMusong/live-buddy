@@ -1,6 +1,7 @@
 import type { Page, Response } from 'playwright'
 import type { LiveStatus } from '@livebuddy/shared'
 import type { PlatformEventEmitter, PlatformHookScript } from '../types'
+import { unmatchedBadges } from './badges'
 import { GiftCatalog, type GiftResolution } from './gift-catalog'
 import { parseImBatch, type ImEvent } from './im-protocol'
 import { installDouyinCapture, type RawCapture } from './inject'
@@ -65,6 +66,32 @@ async function resolveGift(
     await new Promise((r) => setTimeout(r, 100))
   }
   return catalog.resolve(input)
+}
+
+/** 已告警过的徽章 URL（按 URL 去重，避免刷屏） */
+const warnedBadgeUrls = new Set<string>()
+
+/**
+ * 等级徽章未命中任何已知模式时输出告警（特殊徽章很多，规则需持续补充）。
+ * 告警携带原始徽章 URL，供离线分析后补充匹配规则。
+ */
+function warnUnmatchedBadges(channel: string, user: string, badges: string[] | undefined): void {
+  if (!badges?.length) {
+    return
+  }
+  const unknown = unmatchedBadges({ badges }).filter((u) => {
+    if (warnedBadgeUrls.has(u)) {
+      return false
+    }
+    warnedBadgeUrls.add(u)
+    return true
+  })
+  if (unknown.length > 0) {
+    console.warn(
+      `[douyin] 未识别的等级徽章（请补充匹配规则） channel=${channel} user=${user}:`,
+      unknown.slice(0, 5).join(' ')
+    )
+  }
 }
 
 export const hook: PlatformHookScript = {
@@ -188,6 +215,7 @@ export const hook: PlatformHookScript = {
     }
 
     const onImEvent = (event: ImEvent): void => {
+      warnUnmatchedBadges('im', event.user.nickname, event.user.badges)
       switch (event.type) {
         case 'chat':
           publishChat(event.user.nickname, event.content, event.user.level)
@@ -213,6 +241,7 @@ export const hook: PlatformHookScript = {
     // ===== 兜底通道：DOM 注入采集 =====
 
     const onRaw = (raw: RawCapture): void => {
+      warnUnmatchedBadges('dom', raw.user, raw.badges)
       switch (raw.type) {
         case 'chat':
           publishChat(raw.user, raw.content ?? '', raw.level)

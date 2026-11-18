@@ -15,6 +15,8 @@ export interface RawCapture {
   count?: number
   giftName?: string
   imageUrls?: string[]
+  /** 疑似徽章图 URL（未识别的由 Node 侧告警，供补充匹配规则） */
+  badges?: string[]
 }
 
 interface EmitWindow {
@@ -40,11 +42,17 @@ export function installDouyinCapture(): void {
     }
   }
 
-  /** 从徽章图片 URL 解析用户等级（user_grade_level / league_icon_level） */
-  const parseLevel = (root: Element): number | undefined => {
+  /** 解析用户等级徽章（未识别的徽章 URL 一并上报，供补充匹配规则） */
+  const parseBadges = (root: Element): { level?: number; badges: string[] } => {
+    const BADGEISH = /level|badge|fansc|grade|guard|vip/i
+    const badges: string[] = []
     let level: number | undefined
     for (const img of Array.from(root.querySelectorAll('img'))) {
       const src = img.getAttribute('src') ?? ''
+      if (!src || !BADGEISH.test(src)) {
+        continue
+      }
+      badges.push(src)
       const m =
         /user_grade_level[^/]*?_(\d+)\./i.exec(src) ?? /league_icon_level_(\d+)\./i.exec(src)
       if (m) {
@@ -54,7 +62,7 @@ export function installDouyinCapture(): void {
         }
       }
     }
-    return level
+    return { level, badges }
   }
 
   /** 收集礼物图片（排除头像） */
@@ -103,7 +111,8 @@ export function installDouyinCapture(): void {
     if (!user) {
       return
     }
-    emit({ type: 'chat', user, content, level: parseLevel(row) })
+    const { level, badges } = parseBadges(row)
+    emit({ type: 'chat', user, content, level, badges })
   }
 
   /** 系统行：进场（普通/高等级合并）、点赞 */
@@ -112,7 +121,7 @@ export function installDouyinCapture(): void {
     if (!text) {
       return
     }
-    const level = parseLevel(row)
+    const { level, badges } = parseBadges(row)
 
     if (text.includes(LIKE_PATTERN)) {
       const spans = Array.from(row.querySelectorAll('span'))
@@ -126,7 +135,7 @@ export function installDouyinCapture(): void {
       if (!user) {
         user = stripTail(text.split(LIKE_PATTERN)[0])
       }
-      emit({ type: 'like', user, level })
+      emit({ type: 'like', user, level, badges })
       return
     }
 
@@ -147,7 +156,7 @@ export function installDouyinCapture(): void {
         user = stripTail(text.replace(pattern, ''))
       }
       if (user) {
-        emit({ type: 'enter', user, level })
+        emit({ type: 'enter', user, level, badges })
       }
       return
     }
@@ -164,7 +173,8 @@ export function installDouyinCapture(): void {
           giftName: m[2]?.trim() || undefined,
           count: m[3] ? Number.parseInt(m[3], 10) : 1,
           imageUrls: collectImages(row),
-          level
+          level,
+          badges
         })
       }
     }

@@ -163,9 +163,7 @@ async function removeInstance(id: string, name: string): Promise<void> {
         <div class="subtitle">管理直播间连接与自动化运行状态</div>
       </div>
       <button class="lb-btn lb-btn-primary" @click="createVisible = true">
-        <svg viewBox="0 0 24 24">
-          <path d="M12 5v14M5 12h14" />
-        </svg>
+        <i class="fa-solid fa-plus"></i>
         创建实例
       </button>
     </div>
@@ -245,17 +243,12 @@ async function removeInstance(id: string, name: string): Promise<void> {
       </div>
       <div class="toolbar-right">
         <div class="search">
-          <svg viewBox="0 0 24 24">
-            <circle cx="10.8" cy="10.8" r="6.8" />
-            <path d="m16 16 4.5 4.5" />
-          </svg>
+          <i class="fa-solid fa-magnifying-glass"></i>
           <input v-model="search" type="text" placeholder="搜索实例名称或房间号" />
         </div>
         <el-dropdown @command="onPlatformFilter">
           <button class="filter-btn" :class="{ active: platformFilter }">
-            <svg viewBox="0 0 24 24">
-              <path d="M4 6h16M7 12h10M10 18h4" />
-            </svg>
+            <i class="fa-solid fa-filter"></i>
             {{ platformFilter ? store.platformName(platformFilter) : '筛选' }}
           </button>
           <template #dropdown>
@@ -378,6 +371,11 @@ async function removeInstance(id: string, name: string): Promise<void> {
   color: #d7dae2;
   cursor: pointer;
   font-family: inherit;
+}
+
+.lb-btn svg,
+.lb-btn i {
+  font-size: 12px;
 }
 
 .lb-btn svg {
@@ -542,6 +540,10 @@ async function removeInstance(id: string, name: string): Promise<void> {
   font-size: 11px;
 }
 
+.search i {
+  font-size: 12px;
+}
+
 .search svg {
   width: 14px;
   height: 14px;
@@ -579,6 +581,10 @@ async function removeInstance(id: string, name: string): Promise<void> {
   gap: 7px;
   cursor: pointer;
   font-family: inherit;
+}
+
+.filter-btn i {
+  font-size: 11px;
 }
 
 .filter-btn svg {

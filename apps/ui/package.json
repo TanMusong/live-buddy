@@ -12,6 +12,8 @@
     "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\""
   },
   "dependencies": {
+    "@fontsource-variable/noto-sans-sc": "^5.3.1",
+    "@fortawesome/fontawesome-free": "^7.3.1",
     "@livebuddy/shared": "workspace:*",
     "element-plus": "^2.14.8",
     "pinia": "^3.0.4",

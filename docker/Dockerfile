@@ -34,7 +34,8 @@ ENV NODE_ENV=production \
     LB_DATA_DIR=/data \
     PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 
-# Linux Chromium 运行时依赖 + 中文字体（Playwright 官方依赖集）
+# Linux Chromium 运行时依赖 + 思源黑体（fonts-noto-cjk 即 Source Han Sans 同字形设计，
+# 界面首选 web 打包的 Noto Sans SC Variable，此包为系统级回退）
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libnss3 libnspr4 libdbus-1-3 libatk1.0-0 libatk-bridge2.0-0 libcups2 \
     libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 \

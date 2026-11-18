@@ -153,3 +153,4 @@ pnpm --filter @livebuddy/core db:generate   # 修改 schema 后生成迁移（�
 - 桌面端「首次运行下载 Chromium」机制未实现（策略见 D7）。
 - Docker 镜像（Dockerfile 已含构建期下载 Chromium，但未在 CI 中构建验证）。
 - 持久化日志仅覆盖生命周期与登录节点事件（`LogRecorder` → `instance_logs`）；消息流水日志未实现。
+- **待办（配合请求）**：礼物 giftId 字段号校准（需在直播间送一个 1 钻礼物后抓包，完成后礼物按 id 精确取价）；皮肤面板侧数据源定位（需打开皮肤选择器观察请求）。数据源与已知坑见 `docs/douyin-data-sources.md`。
