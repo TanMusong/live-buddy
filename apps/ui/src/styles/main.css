@@ -72,9 +72,19 @@ body,
   margin: 0;
 }
 
+/* 页面本身不滚动（纵向），仅内容区滚动 */
+html,
+body {
+  overflow-y: hidden;
+}
+
+/* 统一盒模型：吸底保存栏 left 等于侧栏宽度，若按 content-box 侧栏被 padding 撑宽，保存栏左侧会压到侧栏上 */
+* {
+  box-sizing: border-box;
+}
+
 body {
   min-width: 1000px;
-  min-height: 680px;
   background: var(--lb-bg);
   color: var(--lb-text);
   font-family:
