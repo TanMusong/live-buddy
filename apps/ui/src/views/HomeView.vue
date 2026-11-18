@@ -1,20 +1,17 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { MonitorInstance } from '@livebuddy/shared'
 import { useAppStore } from '@/stores/app'
 import { useLoginStore } from '@/stores/login'
-import CreateInstanceDialog from '@/components/CreateInstanceDialog.vue'
 import LoginQrDialog from '@/components/LoginQrDialog.vue'
-import InstanceConfigDialog from '@/components/config/InstanceConfigDialog.vue'
 
 const store = useAppStore()
 const loginStore = useLoginStore()
+const router = useRouter()
 
-const createVisible = ref(false)
 const loginVisible = ref(false)
-const configVisible = ref(false)
-const configInstance = ref<MonitorInstance | null>(null)
 
 // 工具栏：状态 Tab / 搜索 / 平台筛选
 const statusTab = ref<'all' | 'running' | 'paused'>('all')
@@ -124,8 +121,7 @@ function onPlatformFilter(command: string): void {
 }
 
 function openConfig(instance: MonitorInstance): void {
-  configInstance.value = instance
-  configVisible.value = true
+  void router.push(`/instances/${instance.id}`)
 }
 
 async function openLogin(instanceId: string): Promise<void> {
@@ -174,7 +170,7 @@ async function removeInstance(id: string, name: string): Promise<void> {
         <h1 class="title">直播实例</h1>
         <div class="subtitle">管理直播间连接与自动化运行状态</div>
       </div>
-      <button class="lb-btn lb-btn-primary" @click="createVisible = true">
+      <button class="lb-btn lb-btn-primary" @click="router.push('/instances/new')">
         <i class="fa-solid fa-plus"></i>
         创建实例
       </button>
@@ -342,13 +338,7 @@ async function removeInstance(id: string, name: string): Promise<void> {
       </div>
     </section>
 
-    <CreateInstanceDialog v-model="createVisible" @created="store.refresh()" />
     <LoginQrDialog v-model="loginVisible" @retry="retryLogin" @succeeded="store.refresh()" />
-    <InstanceConfigDialog
-      v-model="configVisible"
-      :instance="configInstance"
-      @saved="store.refresh()"
-    />
   </div>
 </template>
 

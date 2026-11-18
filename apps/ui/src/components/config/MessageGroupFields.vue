@@ -18,63 +18,86 @@ const group = defineModel<GroupLike>('group', { required: true })
 </script>
 
 <template>
-  <div class="group-fields">
-    <el-form-item label="同用户冷却时间（秒）">
-      <el-input-number v-model="group.cooldownSec" :min="0" :max="86400" />
-    </el-form-item>
+  <div>
+    <div class="setting-row">
+      <div class="setting-copy">
+        <div class="setting-title">同用户冷却时间</div>
+        <div class="setting-desc">同一用户在此时长内只触发一次</div>
+      </div>
+      <div class="control">
+        <input v-model.number="group.cooldownSec" class="field short" type="number" :min="0" />
+        <span class="unit">秒</span>
+      </div>
+    </div>
 
-    <el-form-item v-if="showLevel" label="等级门槛">
-      <el-input-number v-model="group.minLevel" :min="0" :max="100" />
-      <span class="hint">只欢迎达到该等级及以上的用户</span>
-    </el-form-item>
+    <div v-if="showLevel" class="setting-row">
+      <div class="setting-copy">
+        <div class="setting-title">等级门槛</div>
+        <div class="setting-desc">只欢迎达到该等级及以上的用户</div>
+      </div>
+      <div class="control">
+        <input v-model.number="group.minLevel" class="field short" type="number" :min="0" />
+        <span class="unit">级</span>
+      </div>
+    </div>
 
-    <el-form-item label="AI 回复">
-      <el-switch v-model="group.aiEnabled" :disabled="!aiConfigured" />
-      <span v-if="!aiConfigured" class="hint">需先在设置中完成 AI 配置</span>
-    </el-form-item>
+    <div class="setting-row">
+      <div class="setting-copy">
+        <div class="setting-title">AI 回复</div>
+        <div class="setting-desc">
+          {{ aiConfigured ? '由 AI 按提示词生成消息' : '需先在设置中完成 AI 配置' }}
+        </div>
+      </div>
+      <div class="control">
+        <button
+          class="toggle"
+          :class="{ on: group.aiEnabled }"
+          :disabled="!aiConfigured"
+          :aria-pressed="group.aiEnabled"
+          @click="group.aiEnabled = !group.aiEnabled"
+        ></button>
+      </div>
+    </div>
 
     <template v-if="!group.aiEnabled">
-      <el-form-item label="消息模板">
-        <TemplateListEditor v-model="group.templates" />
-      </el-form-item>
-      <el-form-item label="选取方式">
-        <el-radio-group v-model="group.pickMode">
-          <el-radio value="random">随机</el-radio>
-          <el-radio value="sequential">顺序</el-radio>
-        </el-radio-group>
-      </el-form-item>
+      <div class="setting-row">
+        <div class="setting-copy">
+          <div class="setting-title">消息模板</div>
+          <div class="setting-desc">按选取方式轮换发送，可用 {'{'}user{'}'} 指代用户昵称</div>
+        </div>
+        <div class="control wide">
+          <TemplateListEditor v-model="group.templates" />
+        </div>
+      </div>
+      <div class="setting-row">
+        <div class="setting-copy">
+          <div class="setting-title">选取方式</div>
+          <div class="setting-desc">模板的轮换策略</div>
+        </div>
+        <div class="control">
+          <el-radio-group v-model="group.pickMode">
+            <el-radio value="random">随机</el-radio>
+            <el-radio value="sequential">顺序</el-radio>
+          </el-radio-group>
+        </div>
+      </div>
     </template>
 
     <template v-else>
-      <el-form-item label="提示词模板">
-        <el-select v-model="group.promptTemplateId" placeholder="选择提示词模板" class="tpl-select">
-          <el-option
-            v-for="tpl in promptTemplates"
-            :key="tpl.id"
-            :label="tpl.label"
-            :value="tpl.id"
-          />
-        </el-select>
-        <span v-if="promptTemplates.length === 0" class="hint"> 请先在设置中添加提示词模板 </span>
-      </el-form-item>
+      <div class="setting-row">
+        <div class="setting-copy">
+          <div class="setting-title">提示词模板</div>
+          <div class="setting-desc">在「设置」中维护，此处仅选择</div>
+        </div>
+        <div class="control">
+          <select v-model="group.promptTemplateId" class="field">
+            <option value="" disabled>选择提示词模板</option>
+            <option v-for="tpl in promptTemplates" :key="tpl.id" :value="tpl.id">
+              {{ tpl.label }}
+            </option>
+          </select>
+        </div>
+      </div>
     </template>
   </div>
 </template>
-
-<style scoped>
-.group-fields {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.hint {
-  margin-left: 8px;
-  font-size: 12px;
-  color: #909399;
-}
-
-.tpl-select {
-  width: 260px;
-}
-</style>

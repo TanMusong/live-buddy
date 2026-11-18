@@ -11,16 +11,7 @@ const loginStore = useLoginStore()
 
 let unsubscribe: (() => void) | undefined
 
-const pageTitle = computed(() => {
-  switch (route.path) {
-    case '/settings':
-      return '设置'
-    case '/about':
-      return '关于'
-    default:
-      return '直播实例'
-  }
-})
+const pageTitle = computed(() => (route.meta.title as string | undefined) ?? '直播实例')
 const healthy = computed(() => Boolean(appStore.health) && !appStore.error)
 const instanceCount = computed(() => appStore.instances.length)
 
@@ -79,10 +70,6 @@ onUnmounted(() => {
         >
           <i class="fa-solid fa-gear"></i>
           设置
-        </router-link>
-        <router-link to="/about" class="nav-item" :class="{ active: route.path === '/about' }">
-          <i class="fa-solid fa-circle-info"></i>
-          关于
         </router-link>
       </nav>
 
