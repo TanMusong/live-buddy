@@ -20,6 +20,9 @@ data/
 # 登录实验室临时产物
 .login-lab/
 
+# 设计参考稿（用户放置的临时资料）
+temp/
+
 # 环境变量
 .env
 .env.local
@@ -43,3 +46,6 @@ Thumbs.db
 
 # 测试与覆盖率
 coverage/
+
+# 用户临时缓存
+temp/

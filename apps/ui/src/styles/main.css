@@ -1,6 +1,68 @@
+/* ===== 设计令牌（源自 UI 设计稿的配色与排版） ===== */
 :root {
-  --lb-bg: #f5f7fa;
-  --lb-ink: #303133;
+  color-scheme: dark;
+  --lb-bg: #101216;
+  --lb-sidebar: #14161b;
+  --lb-panel: #191c22;
+  --lb-panel-2: #1d2027;
+  --lb-panel-hover: #222630;
+  --lb-border: #292d36;
+  --lb-border-soft: #23262e;
+  --lb-text: #e8eaf0;
+  --lb-muted: #9298a5;
+  --lb-subtle: #666d7a;
+  --lb-accent: #8b7cf6;
+  --lb-accent-strong: #7869e8;
+  --lb-accent-soft: rgba(139, 124, 246, 0.13);
+  --lb-green: #4ecb91;
+  --lb-green-soft: rgba(78, 203, 145, 0.12);
+  --lb-amber: #e6b56c;
+  --lb-amber-soft: rgba(230, 181, 108, 0.12);
+  --lb-red: #ed777e;
+  --lb-blue: #75a8f7;
+  --lb-radius: 12px;
+  --lb-radius-sm: 9px;
+}
+
+/* ===== Element Plus 暗色主题映射 ===== */
+html.dark {
+  --el-color-primary: #8b7cf6;
+  --el-color-primary-light-3: #a49aff;
+  --el-color-primary-light-5: #b7aeff;
+  --el-color-primary-light-7: #cdc8ff;
+  --el-color-primary-light-8: #ddd9ff;
+  --el-color-primary-light-9: #eeecff;
+  --el-color-primary-dark-2: #6f5fd9;
+  --el-color-success: #4ecb91;
+  --el-color-warning: #e6b56c;
+  --el-color-danger: #ed777e;
+  --el-color-info: #9298a5;
+
+  --el-bg-color: #191c22;
+  --el-bg-color-page: #101216;
+  --el-bg-color-overlay: #1d2027;
+  --el-fill-color-blank: #14161b;
+  --el-fill-color: #222630;
+  --el-fill-color-light: #1d2027;
+  --el-fill-color-lighter: #222630;
+
+  --el-text-color-primary: #e8eaf0;
+  --el-text-color-regular: #c5c9d2;
+  --el-text-color-secondary: #9298a5;
+  --el-text-color-placeholder: #666d7a;
+  --el-text-color-disabled: #565c68;
+
+  --el-border-color: #292d36;
+  --el-border-color-light: #23262e;
+  --el-border-color-lighter: #23262e;
+  --el-border-color-extra-light: #1d2027;
+  --el-border-color-dark: #383e49;
+
+  --el-border-radius-base: 8px;
+  --el-border-radius-small: 6px;
+  --el-box-shadow-light: 0 6px 24px rgba(0, 0, 0, 0.35);
+  --el-box-shadow: 0 10px 36px rgba(0, 0, 0, 0.45);
+  --el-mask-color: rgba(8, 9, 12, 0.65);
 }
 
 html,
@@ -11,13 +73,86 @@ body,
 }
 
 body {
+  min-width: 1000px;
+  min-height: 680px;
   background: var(--lb-bg);
-  color: var(--lb-ink);
+  color: var(--lb-text);
   font-family:
-    'PingFang SC',
+    Inter,
+    'Segoe UI',
     'Microsoft YaHei',
     -apple-system,
     BlinkMacSystemFont,
-    'Segoe UI',
     sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ===== 组件级微调 ===== */
+.el-dialog {
+  background: var(--lb-panel);
+  border: 1px solid var(--lb-border);
+  border-radius: var(--lb-radius);
+}
+
+.el-dialog__title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--lb-text);
+}
+
+.el-button {
+  border-radius: var(--lb-radius-sm);
+  font-weight: 500;
+}
+
+.el-button--primary {
+  box-shadow: 0 5px 16px rgba(110, 94, 220, 0.18);
+}
+
+.el-card {
+  --el-card-bg-color: var(--lb-panel);
+  --el-card-border-color: var(--lb-border);
+  border-radius: var(--lb-radius);
+}
+
+.el-input__wrapper,
+.el-textarea__inner,
+.el-select__wrapper {
+  background: #171a20;
+  box-shadow: 0 0 0 1px var(--lb-border) inset;
+}
+
+.el-collapse {
+  border: none;
+  background: transparent;
+}
+
+.el-collapse-item {
+  background: var(--lb-panel-2);
+  border: 1px solid var(--lb-border);
+  border-radius: 10px;
+  margin-bottom: 10px;
+  overflow: hidden;
+}
+
+.el-collapse-item__header {
+  background: transparent;
+  padding: 0 14px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--lb-text);
+  border-bottom: none;
+}
+
+.el-collapse-item__wrap {
+  background: transparent;
+  border-bottom: none;
+}
+
+.el-collapse-item__content {
+  padding: 4px 14px 12px;
+}
+
+.el-alert {
+  border-radius: 10px;
 }
