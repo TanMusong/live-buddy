@@ -53,27 +53,6 @@ const dirty = computed(() => {
   return settings.value ? JSON.stringify(settings.value) !== baseline.value : false
 })
 
-const intros: Record<SectionId, { h2: string; p: string }> = {
-  ai: { h2: 'AI 配置', p: '配置 AI 服务的连接方式与生成参数（与平台无关）。' },
-  welcome: {
-    h2: PROMPT_CATEGORY_LABELS.welcome,
-    p: '定义欢迎消息的提示词模板；实例侧仅可选择这里定义的模板。'
-  },
-  like: {
-    h2: PROMPT_CATEGORY_LABELS.like,
-    p: '定义感谢点赞消息的提示词模板；实例侧仅可选择这里定义的模板。'
-  },
-  giftThanks: {
-    h2: PROMPT_CATEGORY_LABELS.giftThanks,
-    p: '定义感谢礼物消息的提示词模板；实例侧仅可选择这里定义的模板。'
-  },
-  reply: {
-    h2: PROMPT_CATEGORY_LABELS.reply,
-    p: '定义对话回复的提示词模板；实例侧仅可选择这里定义的模板。'
-  },
-  about: { h2: '关于', p: 'LiveBuddy 的版本与产品说明。' }
-}
-
 onMounted(() => {
   void load()
 })
@@ -175,11 +154,6 @@ function removeTemplate(index: number): void {
       </aside>
 
       <section class="settings-main">
-        <div class="section-intro">
-          <h2>{{ intros[active].h2 }}</h2>
-          <p>{{ intros[active].p }}</p>
-        </div>
-
         <template v-if="active === 'ai'">
           <div class="settings-card">
             <div class="card-head">
@@ -222,11 +196,11 @@ function removeTemplate(index: number): void {
                   <div class="setting-desc">接口协议类型</div>
                 </div>
                 <div class="control">
-                  <select v-model="settings.ai.requestType" class="field">
-                    <option value="openai">OpenAI 兼容</option>
-                    <option value="anthropic">Anthropic</option>
-                    <option value="custom">自定义</option>
-                  </select>
+                  <el-select v-model="settings.ai.requestType">
+                    <el-option value="openai" label="OpenAI 兼容" />
+                    <el-option value="anthropic" label="Anthropic" />
+                    <el-option value="custom" label="自定义" />
+                  </el-select>
                 </div>
               </div>
               <div class="setting-row">

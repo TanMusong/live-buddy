@@ -261,15 +261,18 @@ textarea.field {
 
 /* 吸底保存栏 */
 .sticky-save {
-  position: sticky;
+  position: fixed;
   bottom: 0;
+  left: 238px;
+  right: 0;
   height: 65px;
   background: rgba(23, 24, 31, 0.94);
   backdrop-filter: blur(12px);
   border-top: 1px solid var(--lb-border);
   display: flex;
   align-items: center;
-  margin-top: 24px;
+  padding: 0 34px;
+  z-index: 5;
 }
 
 .save-state {

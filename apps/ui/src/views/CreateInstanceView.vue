@@ -60,11 +60,6 @@ async function submit(): Promise<void> {
     </div>
 
     <div class="settings-main">
-      <div class="section-intro">
-        <h2>基础信息</h2>
-        <p>平台决定该实例可用的脚本与配置结构。</p>
-      </div>
-
       <div class="settings-card">
         <div class="card-head">
           <div>
@@ -88,11 +83,14 @@ async function submit(): Promise<void> {
               <div class="setting-desc">不同平台的登录、监听与配置结构不同</div>
             </div>
             <div class="control">
-              <select v-model="platform" class="field">
-                <option v-for="item in store.platforms" :key="item.id" :value="item.id">
-                  {{ item.displayName }}
-                </option>
-              </select>
+              <el-select v-model="platform">
+                <el-option
+                  v-for="item in store.platforms"
+                  :key="item.id"
+                  :value="item.id"
+                  :label="item.displayName"
+                />
+              </el-select>
             </div>
           </div>
           <div class="setting-row">

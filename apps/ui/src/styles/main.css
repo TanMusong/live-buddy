@@ -159,3 +159,117 @@ body {
 .el-alert {
   border-radius: 10px;
 }
+
+/* ===== 表单控件风格化（去系统默认样式） ===== */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #3a3e4a #17191f;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: #17191f;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #3a3e4a;
+  border-radius: 6px;
+  border: 2px solid #17191f;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #4a4f5e;
+}
+
+/* 数字输入框：隐藏系统上下箭头 */
+input[type='number'] {
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+
+input[type='number']::-webkit-inner-spin-button,
+input[type='number']::-webkit-outer-spin-button {
+  appearance: none;
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+/* 下拉选择（el-select 对齐设计稿 field 风格；弹层为 DOM 渲染，可完全定制） */
+.el-select {
+  width: 220px;
+}
+
+.el-select__wrapper {
+  background: #13151b;
+  border: 1px solid #343744;
+  border-radius: 7px;
+  min-height: 32px;
+  box-shadow: none !important;
+}
+
+.el-select__wrapper.is-focused {
+  border-color: #8275ef;
+}
+
+.el-select__placeholder,
+.el-select__selected-item {
+  color: #d9dbe5;
+  font-size: 11px;
+}
+
+.el-select__caret {
+  color: #8b90a0;
+}
+
+.el-select-dropdown {
+  background: #1d2027;
+  border: 1px solid #292d36;
+  border-radius: 8px;
+}
+
+.el-select-dropdown__item {
+  color: #c5c9d2;
+  font-size: 11px;
+  height: 30px;
+  line-height: 30px;
+}
+
+.el-select-dropdown__item.is-hovering {
+  background: #222630;
+}
+
+.el-select-dropdown__item.is-selected {
+  color: #c9c1ff;
+}
+
+/* 复选框 / 单选框 */
+.el-checkbox__label,
+.el-radio__label {
+  color: #c5c9d2;
+  font-size: 12px;
+}
+
+.el-checkbox__input.is-checked .el-checkbox__inner,
+.el-radio__input.is-checked .el-radio__inner {
+  background-color: #7568df;
+  border-color: #7568df;
+}
+
+.el-radio__input.is-checked + .el-radio__label {
+  color: #c9c1ff;
+}
+
+.el-checkbox__input.is-indeterminate .el-checkbox__inner {
+  background-color: #7568df;
+  border-color: #7568df;
+}
+
+/* 自绘开关禁用态 */
+.toggle:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

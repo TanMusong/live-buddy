@@ -90,12 +90,14 @@ const group = defineModel<GroupLike>('group', { required: true })
           <div class="setting-desc">在「设置」中维护，此处仅选择</div>
         </div>
         <div class="control">
-          <select v-model="group.promptTemplateId" class="field">
-            <option value="" disabled>选择提示词模板</option>
-            <option v-for="tpl in promptTemplates" :key="tpl.id" :value="tpl.id">
-              {{ tpl.label }}
-            </option>
-          </select>
+          <el-select v-model="group.promptTemplateId" placeholder="选择提示词模板">
+            <el-option
+              v-for="tpl in promptTemplates"
+              :key="tpl.id"
+              :value="tpl.id"
+              :label="tpl.label"
+            />
+          </el-select>
         </div>
       </div>
     </template>

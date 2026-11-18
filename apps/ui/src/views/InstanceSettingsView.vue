@@ -44,15 +44,6 @@ const sections = [
   }
 ]
 
-const intros: Record<SectionId, { h2: string; p: string }> = {
-  basic: { h2: '基础信息', p: '实例的基本信息与运行状态。' },
-  welcome: { h2: '欢迎消息', p: '观众进入直播间时的自动欢迎。' },
-  like: { h2: '点赞消息', p: '观众点赞时的自动感谢。' },
-  giftThanks: { h2: '感谢礼物消息', p: '收到礼物时的自动感谢。' },
-  rotation: { h2: '轮播消息', p: '按时间或消息量自动轮播发送的消息。' },
-  dialogue: { h2: '对话', p: '与弹幕观众的自动对话回复。' }
-}
-
 const aiConfigured = computed(() => (settings.value ? isAiConfigured(settings.value) : false))
 const dirty = computed(() =>
   config.value ? JSON.stringify(config.value) !== baseline.value : false
@@ -175,11 +166,6 @@ async function discard(): Promise<void> {
       </aside>
 
       <section class="settings-main">
-        <div class="section-intro">
-          <h2>{{ intros[active].h2 }}</h2>
-          <p>{{ intros[active].p }}</p>
-        </div>
-
         <template v-if="active === 'basic'">
           <div class="settings-card">
             <div class="card-head">
@@ -415,12 +401,17 @@ async function discard(): Promise<void> {
                   <div class="setting-desc">在「设置」中维护，此处仅选择</div>
                 </div>
                 <div class="control">
-                  <select v-model="config.dialogue.promptTemplateId" class="field">
-                    <option value="" disabled>选择提示词模板</option>
-                    <option v-for="tpl in promptTemplates" :key="tpl.id" :value="tpl.id">
-                      {{ tpl.label }}
-                    </option>
-                  </select>
+                  <el-select
+                    v-model="config.dialogue.promptTemplateId"
+                    placeholder="选择提示词模板"
+                  >
+                    <el-option
+                      v-for="tpl in promptTemplates"
+                      :key="tpl.id"
+                      :value="tpl.id"
+                      :label="tpl.label"
+                    />
+                  </el-select>
                 </div>
               </div>
             </div>
