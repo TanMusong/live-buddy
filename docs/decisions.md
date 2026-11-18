@@ -2,11 +2,21 @@
 
 按时间倒序记录会影响全局的技术选择。变更技术栈前先在此补充记录。
 
+## D12. 平台配置存储与 AI 依赖（2026-11，用户规范）
+
+- 决策：**配置结构随平台而异**（用户规范）：每平台一套 Zod schema + 默认值 + 性格预设，放在 `packages/shared/src/automation/`（前后端共享单一真相源）；实例表新增 `platform_config` 列存 JSON，API 边界用对应平台 schema 校验（`platformConfigSchemas` 映射）。抖音配置含五模块：欢迎（含等级门槛）/点赞/感谢礼物（消息组：冷却、AI 开关、模板数组+随机|顺序、性格下拉+提示词）/轮播（时间与消息数双触发条件，至少一项）/对话（AI|Webhook 触发）。**只做输入/显示/保存，不实现实际应用**。
+- AI 依赖规划：程序设置（与平台无关）将包含 AI 的 URL/Token/接口类型，**只有 AI 配置完成平台 AI 开关才可用**。程序设置界面暂不实现，先以 `GET /api/settings`（`aiConfigured`，当前取自 `LB_AI_BASE_URL`/`LB_AI_API_KEY` 环境变量）作为平台配置界面的依赖开关。
+- 约定：消息模板支持 `{user}` 占位符指代用户昵称（由未来应用层替换）；性格切换会将提示词重置为预设默认值（提示词可再编辑）。
+- 影响：新平台 = 在 shared 增加 schema/预设/默认值 + 在配置弹窗增加对应表单；实例 `platform_config` 为空时按平台默认配置回退。旧 `autoReplyEnabled` 字段删除（迁移 0002/0003，分步生成以规避 drizzle-kit 的重命名误判）。
+
 ## D11. 抖音登录脚本实现方式（2026-11）
 
-- 决策：douyin 平台 login 脚本**只驱动真实页面、观察页面自身行为**，不伪造平台接口（不直接请求 `get_qrcode`/`check_qrconnect`）。入口为顶部「登录」按钮（Semi Design，需重试点击，passport 弹层异步渲染）；二维码锚定弹层内 `img[src^="data:image"]`（方形 ≥100px），弹层存在性锚定 `#douyin_login_comp_scan_title`；扫码结果监听页面自身的 `check_qrconnect` 响应（new/scanned/confirmed/expired）；登录用户名从页面用户信息接口响应中递归提取常见字段。契约新增 `openLogin()`（登录入口唤起）。
+- 决策：douyin 平台 login 脚本**只驱动真实页面、观察页面自身行为**，不伪造平台接口（不直接请求 `get_qrcode`/`check_qrconnect`）。入口为顶部「登录」按钮（Semi Design，需重试点击，passport 弹层异步渲染）；二维码锚定弹层内 `img[src^="data:image"]`（方形 ≥100px），弹层存在性锚定 `#douyin_login_comp_scan_title`；扫码结果监听页面自身的 `check_qrconnect` 响应（new/scanned/confirmed/expired）；登录用户名从 `user/profile/self` 等用户信息接口递归提取（实测 `user.nickname`）。契约新增 `openLogin()`（登录入口唤起）。
+- 真机验证补充（2026-11 扫码实测）：二维码 TTL 约 60 秒，过期不是终态——由 `expired` 状态触发页面「点击刷新」并继续等待（新码发 `login.qr_refreshed`）；扫码确认后页面**自动跳转**，`confirmed` 往往来不及返回，以「主框架跳转 / 登录弹层消失」判定成功（`login.scanned` 已出现时）；登录态随持久化 Profile 保活已实测通过。
+- 二维码内容实测（jsQR 解码）：编码 `https://v.douyin.com/<token>/?hide_nav_bar=1` 登录短链（与 `get_qrcode` 响应 `qrcode` 字段字节一致），**必须用抖音 APP「扫一扫」触发登录握手**；相机/微信等通用扫码器会当普通链接打开网页，轮换后旧短链同样降级为跳网页。因此**登录二维码一律在管理界面弹窗内实时展示**（WS 事件驱动自动刷新），不经聊天/截图传递，避免过期码误导。
+- 用户名提取采用**节点判定**（用户原则：不以时间窗判断，考虑网络波动）：成功节点=扫码确认/页面跳转/弹层消失；昵称节点=任一用户信息响应解析出昵称即返回（实测 `profile/self`、`im/user/info` 带昵称，`query/user`、`get_sec_ts` 不带，且到达顺序不定）；穷尽节点=已解析 3 个不同信息源仍无昵称才返回空串。时间仅作整体安全兜底（流程总超时），不参与结论判断。
 - 原因：页面自带安全签名（a_bogus/msToken），直连接口既脆弱又越界；DOM 选择器只锚定 id 与结构特征，不依赖混淆 class（`img.RhjdbXj8` 之类随时会变）。
-- 影响：抖音页面改版需回归本脚本（选择器失效时 captureQrCode 返回 null、openLogin 抛错，可见地失败而非静默）；`isLoginExpired`（直播间 HTML 判登录失效）仍为桩，随直播间 hook 一起实现。
+- 影响：抖音页面改版需回归本脚本（选择器失效时 captureQrCode 返回 null、openLogin 抛错，可见地失败而非静默）；`isLoginExpired`（直播间 HTML 判登录失效）仍为桩，随直播间 hook 一起实现。登录会话可被新会话取代：`LoginFlowSession.stop()` 全面取消（静音事件+结束等待），`LoginService` 以代次守卫旧回调，防止超时回滚写脏状态。
 
 ## D10. 平台脚本包与登录流程规范（2026-11，用户规范）
 

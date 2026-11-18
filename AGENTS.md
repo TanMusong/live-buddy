@@ -78,6 +78,7 @@ docker/           Dockerfile 与 compose
 - **平台脚本包（PlatformScriptPack）**：每平台一个目录，含 `login`（登录/二维码/登录失效识别）、`hook`（开播判定、消息监听）、`reply`（发弹幕）三份脚本；模板 `platforms/template/`。
 - **登录流程**：`login/flow.ts` 编排——进登录页 → 轮询捕获二维码（自动刷新即重发事件）→ 扫码成功取用户名 / 失败提示前端。
 - **AutomationHandler**：`name + interestedKinds + handle(event)`，按事件类型订阅分发；回复动作经平台 `reply` 脚本执行。
+- **平台配置（platformConfig）**：结构随平台而异（Zod schema / 预设 / 默认值在 `packages/shared/src/automation/`），JSON 存于实例行，API 边界校验；AI 开关依赖程序设置的 AI 配置（界面未实现，暂用 `/api/settings` 的 `aiConfigured` 标志）。
 
 详细实体关系见 `docs/domain-model.md`。
 
@@ -143,8 +144,9 @@ pnpm --filter @livebuddy/core db:generate   # 修改 schema 后生成迁移（�
 - 平台脚本：**douyin 的 login（扫码登录）已实现**（见 D11）；douyin 的 hook/reply（直播间网页处理）与其他全部平台**尚未实现**；`isLoginExpired` 待随直播间 hook 一起做。
 - douyin 页面改版会使登录选择器失效（fail-fast 抛错/返回 null），需回归 `platforms/douyin/login.ts`。
 - 登录后的自动刷新循环、暂停语义的运行时执行（未开播暂停刷新/开播暂停回复）尚未实现。
-- 扫码确认→取用户名的成功回路已实现但未真机扫码验证（需人工扫码确认一次）。
-- 欢迎/感谢/轮播/AI 回复等自动化处理器尚未实现；AI 形态与轮播调度设计**由用户后续安排**，不得自行定稿。
+- 扫码登录全流程已真机验证（二维码展示/过期自动刷新/扫码/跳转成功/用户名提取/Profile 保活）；`tools/login-lab.cjs` 是人工扫码测试工具。
+- 欢迎/感谢/轮播/AI 回复等自动化处理器尚未实现；**平台配置的输入/显示/保存已实现**（douyin，见 D12），但自动化执行尚未应用配置。
+- 程序设置（AI 的 URL/Token/接口类型）界面未实现；平台 AI 开关依赖 `GET /api/settings` 的 `aiConfigured`（现取自 LB_AI_* 环境变量，未来改程序设置存储）。
 - 实例日志的清理/滚动策略未定。
 - 完整管理后台页面（界面只有总览与关于两个骨架页）。
 - Electron 生产打包流程未执行（方案已定：electron-builder + ZIP，见 `apps/desktop/electron-builder.yml`）。
