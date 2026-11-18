@@ -57,6 +57,7 @@ function retry(): void {
           <el-skeleton v-else :rows="6" animated />
         </div>
         <p class="qr-tip">{{ loginStore.message }}</p>
+        <p class="qr-tip">请使用「抖音 APP」扫一扫；二维码会自动刷新，无需抢时间</p>
       </template>
     </div>
   </el-dialog>

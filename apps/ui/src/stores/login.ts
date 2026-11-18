@@ -36,6 +36,10 @@ export const useLoginStore = defineStore('login', () => {
         status.value = 'waiting'
         message.value = '请使用「抖音 APP」扫码登录'
         break
+      case 'login.scanned':
+        status.value = 'waiting'
+        message.value = '已扫码，请在手机上确认登录'
+        break
       case 'login.succeeded':
         status.value = 'succeeded'
         username.value = event.payload.username

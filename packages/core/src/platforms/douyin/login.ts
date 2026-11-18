@@ -1,6 +1,11 @@
 import { createHash } from 'node:crypto'
-import type { Page, Response } from 'playwright'
-import type { LoginScanResult, PlatformLoginScript, QrCodeSnapshot } from '../types'
+import type { Frame, Page, Response } from 'playwright'
+import type {
+  LoginScanResult,
+  PlatformEventEmitter,
+  PlatformLoginScript,
+  QrCodeSnapshot
+} from '../types'
 
 /**
  * 抖音直播登录脚本（https://live.douyin.com/）。
@@ -18,6 +23,10 @@ const LOGIN_URL = 'https://live.douyin.com/'
 
 const QR_MIN_SIZE = 100
 
+/** 携带登录用户信息的接口（实测：profile/self 提供 user.nickname） */
+const USER_INFO_URL_RE =
+  /\/webcast\/user\/me\/|\/web\/query\/user\/|\/user\/profile\/self\/|\/im\/user\/info\/|\/user_info|\/login_status/
+
 async function isLoginPanelOpen(page: Page): Promise<boolean> {
   return (
     (await page.locator('#douyin_login_comp_scan_title').count()) > 0 ||
@@ -25,9 +34,35 @@ async function isLoginPanelOpen(page: Page): Promise<boolean> {
   )
 }
 
+/** 二维码过期后点击页面的刷新入口（仅精确匹配，避免误点直播列表等无关「刷新」按钮） */
+async function tryRefreshQr(page: Page): Promise<void> {
+  await page
+    .getByText('点击刷新', { exact: false })
+    .first()
+    .click({ timeout: 2000 })
+    .catch(() => undefined)
+}
+
 async function findQrSrc(page: Page): Promise<string | null> {
+  // 只认登录弹层内的二维码：弹层未开则不捕获，避免拍到页面上其他二维码
+  if (!(await isLoginPanelOpen(page))) {
+    return null
+  }
+  const anchorBox =
+    (await page
+      .locator('#douyin_login_comp_scan_title')
+      .first()
+      .boundingBox()
+      .catch(() => null)) ??
+    (await page
+      .getByText('扫码登录')
+      .first()
+      .boundingBox()
+      .catch(() => null))
+
   const images = page.locator('img[src^="data:image"]')
   const count = await images.count()
+  let best: { src: string; dist: number } | null = null
   for (let i = 0; i < count; i++) {
     const image = images.nth(i)
     const box = await image.boundingBox().catch(() => null)
@@ -37,30 +72,46 @@ async function findQrSrc(page: Page): Promise<string | null> {
     if (Math.abs(box.width - box.height) > 30) {
       continue
     }
-    return image.getAttribute('src')
+    let dist = 0
+    if (anchorBox) {
+      const dx = box.x + box.width / 2 - (anchorBox.x + anchorBox.width / 2)
+      const dy = box.y + box.height / 2 - (anchorBox.y + anchorBox.height / 2)
+      dist = Math.hypot(dx, dy)
+      // 距登录弹层标题过远的（如侧栏/页脚二维码）一律不要
+      if (dist > 600) {
+        continue
+      }
+    }
+    const src = await image.getAttribute('src')
+    if (src && (!best || dist < best.dist)) {
+      best = { src, dist }
+    }
   }
-  return null
+  return best ? best.src : null
 }
 
 export const login: PlatformLoginScript = {
   loginUrl: LOGIN_URL,
 
   async openLogin(page: Page): Promise<void> {
-    for (let attempt = 0; attempt < 4; attempt++) {
+    // passport 弹层异步渲染，实测可达 20 秒以上：多次点击 + 宽限等待
+    for (let attempt = 0; attempt < 6; attempt++) {
       if (await isLoginPanelOpen(page)) {
         return
       }
       await page
         .click('button.semi-button-primary:has-text("登录")', { timeout: 5000 })
         .catch(() => undefined)
-      await page.waitForTimeout(2500)
+      await page.waitForTimeout(3500)
     }
+    await page.waitForTimeout(5000)
     if (!(await isLoginPanelOpen(page))) {
       throw new Error('未能唤起抖音扫码登录弹层')
     }
   },
 
   async captureQrCode(page: Page): Promise<QrCodeSnapshot | null> {
+    // 只负责「拍下当前码」；过期刷新由 waitScanResult 依据 check_qrconnect 状态触发
     const src = await findQrSrc(page)
     if (src) {
       return {
@@ -69,22 +120,14 @@ export const login: PlatformLoginScript = {
         capturedAt: Date.now()
       }
     }
-    // 二维码过期后页面提供刷新入口时点一下，再由下一轮轮询捕获新码
-    const expired = (await page.getByText('已过期').count()) > 0
-    if (expired) {
-      await page
-        .getByText('刷新', { exact: false })
-        .first()
-        .click({ timeout: 2000 })
-        .catch(() => undefined)
-    }
     return null
   },
 
-  async waitScanResult(page: Page): Promise<LoginScanResult> {
+  async waitScanResult(page: Page, emit: PlatformEventEmitter): Promise<LoginScanResult> {
     return new Promise<LoginScanResult>((resolve) => {
       let settled = false
       let sawScanPoll = false
+      let reportedScanned = false
       const usernameResponses: Response[] = []
 
       const finish = (result: LoginScanResult): void => {
@@ -92,9 +135,22 @@ export const login: PlatformLoginScript = {
           return
         }
         settled = true
-        clearTimeout(timer)
         page.off('response', onResponse)
+        page.off('framenavigated', onFrameNavigated)
+        clearInterval(panelWatcher)
         resolve(result)
+      }
+
+      /** 成功收尾：尽力提取用户名后结束 */
+      let finishing = false
+      const tryFinishSuccess = (): void => {
+        if (settled || finishing) {
+          return
+        }
+        finishing = true
+        void readUsername(page, usernameResponses).then((username) =>
+          finish({ ok: true, username })
+        )
       }
 
       const onResponse = (response: Response): void => {
@@ -105,34 +161,52 @@ export const login: PlatformLoginScript = {
             .json()
             .then((body: unknown) => {
               const status = (body as { data?: { status?: string } })?.data?.status
+              if (status === 'scanned' && !reportedScanned) {
+                reportedScanned = true
+                emit({ kind: 'login.scanned', payload: {} })
+              }
               if (status === 'confirmed' || status === 'success') {
-                void readUsername(page, usernameResponses).then((username) =>
-                  finish({ ok: true, username })
-                )
+                tryFinishSuccess()
               } else if (status === 'expired') {
-                finish({ ok: false, reason: '二维码已过期，请重新登录' })
+                // 二维码过期不是终态：刷新二维码继续等待扫码（新码经轮询发出 qr_refreshed）
+                reportedScanned = false
+                void tryRefreshQr(page)
               } else if (status === 'error' || status === 'denied') {
                 finish({ ok: false, reason: '扫码登录被拒绝' })
               }
             })
             .catch(() => undefined)
         }
-        if (
-          sawScanPoll &&
-          /\/webcast\/user\/me\/|\/web\/query\/user\/|\/user_info|\/login_status/.test(url)
-        ) {
+        if (sawScanPoll && USER_INFO_URL_RE.test(url)) {
           usernameResponses.push(response)
         }
       }
 
-      const timer = setTimeout(
-        () => {
-          finish({ ok: false, reason: '等待扫码超时' })
-        },
-        5 * 60 * 1000
-      )
+      /**
+       * 成功兜底：扫码确认后页面自动跳转（用户规范），
+       * 此时 check_qrconnect 的 confirmed 往往来不及返回，以主框架跳转判定成功。
+       */
+      const onFrameNavigated = (frame: Frame): void => {
+        if (frame === page.mainFrame() && sawScanPoll) {
+          tryFinishSuccess()
+        }
+      }
 
+      /** SPA 场景兜底：扫码后登录弹层消失视为成功 */
+      const panelWatcher = setInterval(() => {
+        if (settled || !reportedScanned) {
+          return
+        }
+        void isLoginPanelOpen(page).then((open) => {
+          if (!open && !settled) {
+            tryFinishSuccess()
+          }
+        })
+      }, 2000)
+
+      // 等待超时由登录流程编排层统一控制
       page.on('response', onResponse)
+      page.on('framenavigated', onFrameNavigated)
     })
   },
 
@@ -142,30 +216,54 @@ export const login: PlatformLoginScript = {
   }
 }
 
-/** 登录成功后从页面用户信息接口里提取用户名（字段名不固定，递归找常见键） */
+/**
+ * 用户名提取（节点判定，不做时间窗判断）：
+ * - 成功节点：任一用户信息响应解析出昵称 → 立即返回；
+ * - 穷尽节点：已解析 3 个不同用户信息源仍无昵称 → 返回空串。
+ * 网络慢只会推迟节点到达，不会误判；整体安全边界由登录流程的总超时兜底。
+ */
 async function readUsername(page: Page, collected: Response[]): Promise<string> {
-  const pending = [...collected]
-  try {
-    const response = await page.waitForResponse(
-      (r) => /\/webcast\/user\/me\/|\/web\/query\/user\/|\/user_info|\/login_status/.test(r.url()),
-      { timeout: 8000 }
-    )
-    pending.push(response)
-  } catch {
-    // 页面未再拉用户信息则退回已收集的响应
-  }
-  for (let i = pending.length - 1; i >= 0; i--) {
+  const parsedUrls = new Set<string>()
+
+  const tryParse = async (response: Response): Promise<string> => {
+    parsedUrls.add(response.url().split('?')[0])
     try {
-      const body = await pending[i].json()
-      const username = pickUsername(body)
-      if (username) {
-        return username
-      }
+      const body = await response.json()
+      return pickUsername(body)
     } catch {
-      // 忽略无法解析的响应
+      return ''
     }
   }
-  return ''
+
+  for (const response of collected) {
+    const name = await tryParse(response)
+    if (name) {
+      return name
+    }
+  }
+
+  return new Promise((resolve) => {
+    const onResponse = (response: Response): void => {
+      if (!USER_INFO_URL_RE.test(response.url())) {
+        return
+      }
+      void tryParse(response).then((name) => {
+        if (name) {
+          cleanup()
+          resolve(name)
+          return
+        }
+        if (parsedUrls.size >= 3) {
+          cleanup()
+          resolve('')
+        }
+      })
+    }
+    const cleanup = (): void => {
+      page.off('response', onResponse)
+    }
+    page.on('response', onResponse)
+  })
 }
 
 function pickUsername(node: unknown, depth = 0): string {

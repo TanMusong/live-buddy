@@ -37,8 +37,11 @@ export interface PlatformLoginScript {
   openLogin(page: Page): Promise<void>
   /** 捕获登录页当前二维码；页面暂无二维码时返回 null */
   captureQrCode(page: Page): Promise<QrCodeSnapshot | null>
-  /** 等待扫码结果（成功自动跳转 / 失败给出提示） */
-  waitScanResult(page: Page): Promise<LoginScanResult>
+  /**
+   * 等待扫码结果（成功自动跳转 / 失败给出提示）。
+   * 可通过 emit 上报中间进度（如 login.scanned「已扫码待确认」）。
+   */
+  waitScanResult(page: Page, emit: PlatformEventEmitter): Promise<LoginScanResult>
   /** 依据直播间页面 HTML 判断登录是否失效 */
   isLoginExpired(page: Page): Promise<boolean>
 }

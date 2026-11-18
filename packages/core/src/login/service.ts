@@ -26,10 +26,11 @@ interface LoginSession {
  */
 export class LoginService {
   private sessions = new Map<string, LoginSession>()
+  private epochs = new Map<string, number>()
 
   constructor(private readonly deps: LoginServiceDeps) {}
 
-  async startLogin(instanceId: string): Promise<void> {
+  async startLogin(instanceId: string, options: { waitTimeoutMs?: number } = {}): Promise<void> {
     const instance = this.deps.instances.get(instanceId)
     if (!instance) {
       throw new AppError(`实例不存在: ${instanceId}`, 404)
@@ -37,8 +38,10 @@ export class LoginService {
     const pack = this.deps.platforms.get(instance.platform)
     this.deps.scripts.bind(instanceId, pack)
 
-    // 重复发起登录：停掉旧轮询再重启
+    // 重复发起登录：取消旧会话（静音事件、结束等待），以代次守卫旧回调
     this.sessions.get(instanceId)?.flow.stop()
+    const epoch = (this.epochs.get(instanceId) ?? 0) + 1
+    this.epochs.set(instanceId, epoch)
 
     const context = await this.deps.browsers.start({ instanceId, headless: true })
     const pages = context.pages()
@@ -48,11 +51,21 @@ export class LoginService {
       this.deps.instances.setRunStatus(instanceId, 'logging_in')
     }
 
-    const flow = startLoginFlow({ instanceId, page, script: pack.login, events: this.deps.events })
+    const flow = startLoginFlow({
+      instanceId,
+      page,
+      script: pack.login,
+      events: this.deps.events,
+      waitTimeoutMs: options.waitTimeoutMs
+    })
     this.sessions.set(instanceId, { flow, page })
 
     void flow.result
       .then((result) => {
+        // 会话被更新的登录取代时，旧回调不写状态
+        if (this.epochs.get(instanceId) !== epoch) {
+          return
+        }
         const current = this.deps.instances.get(instanceId)
         if (!current) {
           return
@@ -72,7 +85,9 @@ export class LoginService {
         }
       })
       .finally(() => {
-        this.sessions.delete(instanceId)
+        if (this.epochs.get(instanceId) === epoch) {
+          this.sessions.delete(instanceId)
+        }
       })
   }
 

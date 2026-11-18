@@ -10,6 +10,7 @@ export type LiveEventKind =
   | 'live.status_changed'
   | 'login.qr_ready'
   | 'login.qr_refreshed'
+  | 'login.scanned'
   | 'login.succeeded'
   | 'login.failed'
   | 'login.expired'
@@ -25,6 +26,8 @@ export interface LiveEventPayloadMap {
   /** 二维码就绪/已刷新：image 为可展示给用户的图片（Data URL 或链接） */
   'login.qr_ready': { image: string }
   'login.qr_refreshed': { image: string }
+  /** 已扫码，等待手机上确认 */
+  'login.scanned': Record<string, never>
   'login.succeeded': { username: string }
   'login.failed': { reason: string }
   'login.expired': Record<string, never>

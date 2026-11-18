@@ -17,6 +17,9 @@ data/
 **/*.session.json
 **/cookies*.json
 
+# 登录实验室临时产物
+.login-lab/
+
 # 环境变量
 .env
 .env.local

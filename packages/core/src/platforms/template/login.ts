@@ -1,5 +1,10 @@
 import type { Page } from 'playwright'
-import type { LoginScanResult, PlatformLoginScript, QrCodeSnapshot } from '../types'
+import type {
+  LoginScanResult,
+  PlatformEventEmitter,
+  PlatformLoginScript,
+  QrCodeSnapshot
+} from '../types'
 
 /**
  * 登录脚本模板。新平台复制本目录后实现以下能力：
@@ -19,7 +24,7 @@ export const login: PlatformLoginScript = {
     throw new Error('template 平台登录脚本未实现: captureQrCode')
   },
 
-  async waitScanResult(_page: Page): Promise<LoginScanResult> {
+  async waitScanResult(_page: Page, _emit: PlatformEventEmitter): Promise<LoginScanResult> {
     throw new Error('template 平台登录脚本未实现: waitScanResult')
   },
 
