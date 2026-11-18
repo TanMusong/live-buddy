@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import { onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   PROMPT_CATEGORY_LABELS,
@@ -17,6 +18,8 @@ const baseline = ref('')
 const active = ref<SectionId>('ai')
 const search = ref('')
 const saving = ref(false)
+/** 标记待删除的模板 id（画删除线，保存时才真正删除） */
+const pendingDeleteIds = ref<Set<string>>(new Set())
 
 /* 提示词分类挂在「人工智能」下，随 AI 开关实时显隐（读表单状态，不看已保存值） */
 const sections = computed<
@@ -62,6 +65,9 @@ watch(
   }
 )
 const dirty = computed(() => {
+  if (pendingDeleteIds.value.size > 0) {
+    return true
+  }
   return settings.value ? JSON.stringify(settings.value) !== baseline.value : false
 })
 
@@ -73,19 +79,61 @@ async function load(): Promise<void> {
   try {
     settings.value = await api.getSettings()
     baseline.value = JSON.stringify(settings.value)
+    pendingDeleteIds.value = new Set()
   } catch (e) {
     ElMessage.error(e instanceof Error ? e.message : String(e))
   }
 }
 
+/**
+ * 保存流程（弹窗顺序规范）：
+ * 1. 先处理提示词删除弹窗（无待删或确认删除后继续，取消则中止保存）；
+ * 2. 再处理 AI 开→关 提示（确认后继续，取消则中止）；
+ * 3. 提交保存（待删模板在此刻才真正移除，实例引用由服务端切回默认）。
+ */
 async function save(): Promise<boolean> {
   if (!settings.value) {
     return false
   }
+  if (pendingDeleteIds.value.size > 0) {
+    try {
+      await ElMessageBox.confirm(
+        '如果当前模板正在使用，相关实例将自动切换为默认模板。确认删除？',
+        '删除模板',
+        { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' }
+      )
+    } catch {
+      return false
+    }
+  }
+  let baselineAiEnabled = false
+  try {
+    baselineAiEnabled = Boolean((JSON.parse(baseline.value) as AppSettings | null)?.ai?.enabled)
+  } catch {
+    // 基线未就绪时按未开启处理
+  }
+  if (baselineAiEnabled && !settings.value.ai.enabled) {
+    try {
+      await ElMessageBox.confirm(
+        '关闭 AI 后，实例中启用 AI 的消息功能（欢迎/点赞/感谢礼物/对话）将暂停发送：配置保持不变，开启 AI 后自动恢复。确认保存？',
+        '关闭 AI',
+        { type: 'warning', confirmButtonText: '保存', cancelButtonText: '取消' }
+      )
+    } catch {
+      return false
+    }
+  }
   saving.value = true
   try {
-    settings.value = await api.updateSettings(settings.value)
+    const payload: AppSettings = JSON.parse(JSON.stringify(settings.value))
+    for (const category of Object.keys(payload.prompts) as PromptCategory[]) {
+      payload.prompts[category] = payload.prompts[category].filter(
+        (t) => !pendingDeleteIds.value.has(t.id)
+      )
+    }
+    settings.value = await api.updateSettings(payload)
     baseline.value = JSON.stringify(settings.value)
+    pendingDeleteIds.value = new Set()
     ElMessage.success('设置已保存')
     return true
   } catch (e) {
@@ -96,33 +144,28 @@ async function save(): Promise<boolean> {
   }
 }
 
-/** 切换标签：有未保存更改时提示保存 / 不保存 / 取消 */
-async function switchSection(id: SectionId): Promise<void> {
-  if (id === active.value) {
-    return
+/* 页内切换设置项不会丢失编辑，不提示；离开本页（编辑会被丢弃）才提示 */
+onBeforeRouteLeave(async () => {
+  if (!dirty.value) {
+    return true
   }
-  if (dirty.value) {
-    let action: 'save' | 'skip' | 'abort'
-    try {
-      await ElMessageBox.confirm('有未保存的配置，是否保存？', '未保存的更改', {
-        distinguishCancelAndClose: true,
-        confirmButtonText: '保存',
-        cancelButtonText: '不保存',
-        type: 'warning'
-      })
-      action = 'save'
-    } catch (e) {
-      action = e === 'cancel' ? 'skip' : 'abort'
-    }
-    if (action === 'abort') {
-      return
-    }
-    if (action === 'save' && !(await save())) {
-      return
-    }
+  let action: 'save' | 'skip' | 'abort'
+  try {
+    await ElMessageBox.confirm('有未保存的配置，是否保存？', '未保存的更改', {
+      distinguishCancelAndClose: true,
+      confirmButtonText: '保存',
+      cancelButtonText: '不保存',
+      type: 'warning'
+    })
+    action = 'save'
+  } catch (e) {
+    action = e === 'cancel' ? 'skip' : 'abort'
   }
-  active.value = id
-}
+  if (action === 'abort') {
+    return false
+  }
+  return action === 'skip' ? true : save()
+})
 
 async function discard(): Promise<void> {
   await load()
@@ -151,7 +194,8 @@ function addTemplate(): void {
   })
 }
 
-async function removeTemplate(index: number): Promise<void> {
+/** 标记/取消标记待删除（画删除线，保存时才真正删除；删除确认在保存流程中弹出） */
+function toggleDeleteTemplate(index: number): void {
   if (!settings.value || !isPromptSection.value) {
     return
   }
@@ -160,16 +204,13 @@ async function removeTemplate(index: number): Promise<void> {
   if (!template || isBuiltinPromptTemplate(template.id)) {
     return
   }
-  try {
-    await ElMessageBox.confirm(
-      '如果当前模板正在使用，相关实例将自动切换为默认模板。确认删除？',
-      '删除模板',
-      { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' }
-    )
-  } catch {
-    return
+  const next = new Set(pendingDeleteIds.value)
+  if (next.has(template.id)) {
+    next.delete(template.id)
+  } else {
+    next.add(template.id)
   }
-  settings.value.prompts[category] = settings.value.prompts[category].filter((_, i) => i !== index)
+  pendingDeleteIds.value = next
 }
 </script>
 
@@ -199,7 +240,7 @@ async function removeTemplate(index: number): Promise<void> {
             :key="item.id"
             class="snav"
             :class="{ active: active === item.id }"
-            @click="switchSection(item.id)"
+            @click="active = item.id"
           >
             <i :class="item.icon"></i>
             {{ item.label }}
@@ -307,6 +348,7 @@ async function removeTemplate(index: number): Promise<void> {
                 v-for="(tpl, index) in settings.prompts[active as PromptCategory]"
                 :key="tpl.id"
                 class="setting-row"
+                :class="{ 'template-pending-delete': pendingDeleteIds.has(tpl.id) }"
               >
                 <div class="setting-copy">
                   <input v-model="tpl.label" class="field medium" placeholder="模板名称" />
@@ -322,9 +364,9 @@ async function removeTemplate(index: number): Promise<void> {
                   <button
                     v-if="!isBuiltinPromptTemplate(tpl.id)"
                     class="lb-btn"
-                    @click="removeTemplate(index)"
+                    @click="toggleDeleteTemplate(index)"
                   >
-                    删除
+                    {{ pendingDeleteIds.has(tpl.id) ? '恢复' : '删除' }}
                   </button>
                 </div>
               </div>

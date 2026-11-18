@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { AppSettings, LogRecord, MonitorInstance, PromptTemplate } from '@livebuddy/shared'
 import {
@@ -165,7 +165,7 @@ async function save(): Promise<boolean> {
   }
 }
 
-/** 有未保存更改时提示保存 / 不保存 / 取消；返回是否继续切换 */
+/** 有未保存更改时提示保存 / 不保存 / 取消；返回是否继续 */
 async function confirmLeave(): Promise<boolean> {
   if (!dirty.value) {
     return true
@@ -188,23 +188,20 @@ async function confirmLeave(): Promise<boolean> {
   return action === 'skip' ? true : save()
 }
 
-async function switchSection(id: SectionId): Promise<void> {
-  if (id === active.value || !(await confirmLeave())) {
-    return
-  }
+/* 页内切换（左导航/横向标签）不丢失编辑，不提示；离开本页才提示 */
+onBeforeRouteLeave(async () => confirmLeave())
+
+function switchSection(id: SectionId): void {
   active.value = id
 }
 
-async function switchTab(next: 'config' | 'logs'): Promise<void> {
+function switchTab(next: 'config' | 'logs'): void {
   if (next === tab.value) {
-    return
-  }
-  if (!(await confirmLeave())) {
     return
   }
   tab.value = next
   if (next === 'logs') {
-    await loadLogs()
+    void loadLogs()
   }
 }
 
@@ -596,7 +593,7 @@ async function removeInstance(): Promise<void> {
                   <button v-else-if="isLoggingIn" class="lb-btn" disabled>登录中</button>
                   <button v-if="canPause" class="lb-btn" @click="pauseInstance">暂停</button>
                   <button v-if="canResume" class="lb-btn" @click="resumeInstance">恢复</button>
-                  <button class="lb-btn" @click="removeInstance">删除</button>
+                  <button class="lb-btn lb-btn-danger" @click="removeInstance">删除</button>
                 </div>
               </div>
             </div>

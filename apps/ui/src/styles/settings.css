@@ -385,3 +385,20 @@ textarea.field {
   color: #fff;
   box-shadow: 0 4px 15px rgba(117, 103, 233, 0.2);
 }
+
+.lb-btn-danger {
+  background: #b3474d;
+  border-color: #b3474d;
+  color: #fff;
+  box-shadow: 0 4px 15px rgba(179, 71, 77, 0.2);
+}
+
+.lb-btn-danger:hover {
+  filter: brightness(1.12);
+}
+
+/* 模板待删除标记：删除线提示，保存时才真正删除 */
+.template-pending-delete .field {
+  text-decoration: line-through;
+  opacity: 0.55;
+}
