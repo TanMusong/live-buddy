@@ -7,6 +7,8 @@ import type { InstanceRunStatus, LiveStatus } from './instance'
  */
 export type LiveEventKind =
   | 'instance.status_changed'
+  | 'instance.config_changed'
+  | 'settings.changed'
   | 'live.status_changed'
   | 'login.qr_ready'
   | 'login.qr_refreshed'
@@ -16,12 +18,15 @@ export type LiveEventKind =
   | 'login.expired'
   | 'chat.message'
   | 'viewer.joined'
+  | 'like.received'
   | 'gift.received'
   | 'automation.executed'
   | 'error'
 
 export interface LiveEventPayloadMap {
   'instance.status_changed': { runStatus: InstanceRunStatus }
+  'instance.config_changed': Record<string, never>
+  'settings.changed': Record<string, never>
   'live.status_changed': { liveStatus: LiveStatus }
   /** 二维码就绪/已刷新：image 为可展示给用户的图片（Data URL 或链接） */
   'login.qr_ready': { image: string }
@@ -31,9 +36,18 @@ export interface LiveEventPayloadMap {
   'login.succeeded': { username: string }
   'login.failed': { reason: string }
   'login.expired': Record<string, never>
-  'chat.message': { user: string; content: string }
-  'viewer.joined': { user: string }
-  'gift.received': { user: string; giftName: string; count: number }
+  'chat.message': { user: string; content: string; level?: number }
+  /** 观众进入直播间（普通/高等级进场合并为一条，level 供等级判断） */
+  'viewer.joined': { user: string; level?: number }
+  'like.received': { user: string; count?: number }
+  'gift.received': {
+    user: string
+    giftName: string
+    count: number
+    /** 钻石价值（礼物图鉴解析） */
+    value?: number
+    giftId?: number
+  }
   'automation.executed': { handler: string; action: string }
   error: { message: string }
 }

@@ -137,7 +137,7 @@ export class MonitorInstanceManager {
     return createDefaultPlatformConfig(row.platform)
   }
 
-  /** 保存实例的平台配置（调用方负责用平台 Zod schema 校验） */
+  /** 保存实例的平台配置（调用方负责用平台 Zod schema 校验）；变更同步广播给执行过程 */
   setPlatformConfig(id: string, config: PlatformConfig): void {
     this.require(id)
     this.db
@@ -145,6 +145,12 @@ export class MonitorInstanceManager {
       .set({ platformConfig: JSON.stringify(config), updatedAt: nowIso() })
       .where(eq(instances.id, id))
       .run()
+    this.events.emit({
+      kind: 'instance.config_changed',
+      instanceId: id,
+      timestamp: Date.now(),
+      payload: {}
+    })
   }
 
   /** 刷新直播间时检测到登录失效：转状态并暂停自动刷新 */

@@ -2,6 +2,14 @@
 
 按时间倒序记录会影响全局的技术选择。变更技术栈前先在此补充记录。
 
+## D14. 消息捕获、礼物解析与运行时配置同步（2026-11）
+
+- **捕获解析**（douyin hook）：页面注入采集脚本（只读监听，不点击/不发送）——聊天/进场/点赞/礼物四类消息与事件全部解析。稳定锚点优先（`webcast-chatroom___*` 类名、文本关键词、DOM 结构关系、徽章 URL），混淆 class 仅作兜底。用户等级取徽章 URL（`user_grade_level_v1_N` / `league_icon_level_N`）。**普通进场与高等级进场合并为单条 `viewer.joined`**（level 供欢迎按等级判断——欢迎功能实现时按此单入口设计）。注入脚本不得引用模块作用域常量（注入时只序列化函数本体）。
+- **礼物名称与价值**：礼物在页面显示为图片+数量，名称/价值不在 DOM——监听页面自身 `/webcast/gift/list/`（1400+ 条，含 `name`/`diamond_count`/`image.uri`）与 `gift/exhibition` 响应构建**礼物图鉴**，按图片 URI 哈希/名称解析（diamond_count 即钻石价值）。图鉴监听须在导航前挂载；事件先到则延迟解析兜底。im/fetch 为 protobuf 消息流，可作未来增强（未采用）。
+- **配置同步执行**（RuntimeConfigCache）：配置保存广播 `instance.config_changed` / `settings.changed`；执行过程统一经缓存读取最新配置（读穿 + 事件失效），WS 同步前端形成「界面改配置 → 运行时即时生效」。
+- **AI 请求**（AiClient）：上下文用 **API 消息数组**（role/content 轮次），按 maxContext 裁剪最旧非系统消息——不做历史文本拼进提示词；**关闭思考**多信号压制（`reasoning_effort:'minimal'`/`enable_thinking:false`/`chat_template_kwargs`；anthropic 显式 disabled）+ 剥离 think 标签；**默认 8 秒硬超时**（思考型模型拖到 10s+ 不可接受）。消息发送未实现（明确本期不做）。
+- **提示词**：默认模板采信成熟同类实现的约束语料（身份/用户名规则/输出规则/分类边界：欢迎 10-30 字不提消费、点赞 30 字、礼物 30-50 字不提数量只感谢不代主播发言、回复 50 字以 @开头），改造点：欢迎合并为单入口并按等级调整语气（见上）、上下文承载方式、助手定位为「代替主播」。
+
 ## D13. 程序设置与提示词模板集中管理（2026-11，用户规范）
 
 - 决策：**程序设置**（与平台无关，单行 JSON 存 `app_settings` 表）包含：AI 开关、AI request url、AI request type（`openai | anthropic | custom`）、token、maxContext、模型，以及**四类提示词模板库**（欢迎 / 感谢点赞 / 感谢礼物 / 回复，每类多条 `{id,label,prompt}`）。`GET/PUT /api/settings`，设置页（路由 `/settings`）承载输入与编辑。

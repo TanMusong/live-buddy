@@ -1,4 +1,5 @@
 import { loadEnv, type AppEnv } from '@livebuddy/shared'
+import { AiClient } from './ai/client'
 import { AutomationRegistry } from './automation/registry'
 import { BrowserInstanceManager } from './browser/manager'
 import { createDb, type Db } from './db'
@@ -9,6 +10,7 @@ import { LoginService } from './login/service'
 import { ensureAppPaths, resolveAppPaths, type AppPaths } from './paths'
 import { douyinPack } from './platforms/douyin'
 import { PlatformRegistry } from './platforms/registry'
+import { RuntimeConfigCache } from './runtime/config-cache'
 import { InstanceScriptRuntime } from './scripts/runtime'
 import { SettingsManager } from './settings/manager'
 
@@ -25,6 +27,9 @@ export interface Core {
   login: LoginService
   logs: LogRecorder
   settings: SettingsManager
+  ai: AiClient
+  /** 运行时配置同步：执行过程读取最新配置的统一入口 */
+  runtimeConfig: RuntimeConfigCache
   /** 释放所有资源（关闭数据库、浏览器等） */
   dispose(): Promise<void>
 }
@@ -54,7 +59,9 @@ export function createCore(options: CreateCoreOptions = {}): Core {
   const login = new LoginService({ instances, platforms, browsers, scripts, events })
   const logs = new LogRecorder(db)
   logs.attach(events)
-  const settings = new SettingsManager(db)
+  const settings = new SettingsManager(db, events)
+  const ai = new AiClient(() => settings.load(env))
+  const runtimeConfig = new RuntimeConfigCache(instances, settings, events, env)
 
   return {
     env,
@@ -69,6 +76,8 @@ export function createCore(options: CreateCoreOptions = {}): Core {
     login,
     logs,
     settings,
+    ai,
+    runtimeConfig,
     async dispose() {
       await login.disposeAll()
       scripts.unbindAll()
@@ -91,3 +100,6 @@ export * from './login/flow'
 export * from './login/service'
 export * from './logs/recorder'
 export * from './settings/manager'
+export * from './runtime/config-cache'
+export * from './ai/client'
+export * from './platforms/douyin/gift-catalog'

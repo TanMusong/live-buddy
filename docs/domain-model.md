@@ -98,20 +98,21 @@ stateDiagram-v2
 { kind, instanceId, timestamp, payload }
 ```
 
-| kind                    | payload               | 来源                       |
-| ----------------------- | --------------------- | -------------------------- |
-| instance.status_changed | runStatus             | 实例管理器                 |
-| live.status_changed     | liveStatus            | hook 脚本检测              |
-| login.qr_ready          | image                 | 登录编排                   |
-| login.qr_refreshed      | image                 | 登录编排（二维码自动刷新） |
-| login.succeeded         | username              | 登录编排                   |
-| login.failed            | reason                | 登录编排                   |
-| login.expired           | —                     | 刷新检测到登录失效         |
-| chat.message            | user, content         | hook 脚本监听（未实现）    |
-| viewer.joined           | user                  | hook 脚本监听（未实现）    |
-| gift.received           | user, giftName, count | hook 脚本监听（未实现）    |
-| automation.executed     | handler, action       | 自动化处理器（未实现）     |
-| error                   | message               | 任意模块                   |
+| kind                    | payload                              | 来源                               |
+| ----------------------- | ------------------------------------ | ---------------------------------- |
+| instance.status_changed | runStatus                            | 实例管理器                         |
+| live.status_changed     | liveStatus                           | hook 脚本检测                      |
+| login.qr_ready          | image                                | 登录编排                           |
+| login.qr_refreshed      | image                                | 登录编排（二维码自动刷新）         |
+| login.succeeded         | username                             | 登录编排                           |
+| login.failed            | reason                               | 登录编排                           |
+| login.expired           | —                                    | 刷新检测到登录失效                 |
+| chat.message            | user, content, level                 | hook 解析聊天行（已实现）          |
+| viewer.joined           | user, level                          | hook 解析进场（普通/高等级合并）   |
+| like.received           | user, count                          | hook 解析点赞（已实现）            |
+| gift.received           | user, giftName, count, value, giftId | hook 解析礼物 + 图鉴富化（已实现） |
+| automation.executed     | handler, action                      | 自动化处理器（未实现）             |
+| error                   | message                              | 任意模块                           |
 
 事件经 WebSocket 推送给前端（登录二维码展示依赖此通道）。
 

@@ -142,7 +142,7 @@ pnpm --filter @livebuddy/core db:generate   # 修改 schema 后生成迁移（�
 
 ## 10. 当前未实现 / 已知风险（如实告知，不要假设已完成）
 
-- 平台脚本：**douyin 的 login（扫码登录）已实现**（见 D11）；douyin 的 hook/reply（直播间网页处理）与其他全部平台**尚未实现**；`isLoginExpired` 待随直播间 hook 一起做。
+- 平台脚本：**douyin 的 login（扫码登录）与 hook 消息/事件捕获解析已实现**（D11/D14：聊天/进场/点赞/礼物，含礼物图鉴价值解析、进场合并）；**发送（reply/发弹幕）与其他全部平台尚未实现**；`isLoginExpired` 待随发送/自动化一起做。
 - douyin 页面改版会使登录选择器失效（fail-fast 抛错/返回 null），需回归 `platforms/douyin/login.ts`。
 - 登录后的自动刷新循环、暂停语义的运行时执行（未开播暂停刷新/开播暂停回复）尚未实现。
 - 扫码登录全流程已真机验证（二维码展示/过期自动刷新/扫码/跳转成功/用户名提取/Profile 保活）；`tools/login-lab.cjs` 是人工扫码测试工具。

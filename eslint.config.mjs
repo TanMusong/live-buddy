@@ -11,7 +11,8 @@ export default tseslint.config(
       '**/release/**',
       '**/data/**',
       '**/coverage/**',
-      '**/*.d.ts'
+      '**/*.d.ts',
+      'temp/**'
     ]
   },
   js.configs.recommended,
