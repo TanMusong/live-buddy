@@ -64,10 +64,7 @@ onUnmounted(() => {
       <div class="nav-label">工作区</div>
       <nav class="nav">
         <router-link to="/" class="nav-item" :class="{ active: route.path === '/' }">
-          <svg viewBox="0 0 24 24">
-            <rect x="3.5" y="4" width="17" height="16" rx="2.5" />
-            <path d="M8 8h8M8 12h5M8 16h3" />
-          </svg>
+          <i class="fa-solid fa-video"></i>
           直播实例
           <span class="nav-count">{{ instanceCount }}</span>
         </router-link>
@@ -80,19 +77,11 @@ onUnmounted(() => {
           class="nav-item"
           :class="{ active: route.path === '/settings' }"
         >
-          <svg viewBox="0 0 24 24">
-            <circle cx="12" cy="12" r="3" />
-            <path
-              d="M19.2 14.4a1.6 1.6 0 0 0 .3 1.8l.1.1-1.6 1.6-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.4v.2h-2.2v-.2a1.6 1.6 0 0 0-1-1.4 1.6 1.6 0 0 0-1.8.3l-.1.1-1.6-1.6.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.4-1H7v-2.2h.2a1.6 1.6 0 0 0 1.4-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1 1.6-1.6.1.1a1.6 1.6 0 0 0 1.8.3 1.6 1.6 0 0 0 1-1.4V6h2.2v.2a1.6 1.6 0 0 0 1 1.4 1.6 1.6 0 0 0 1.8-.3l.1-.1 1.6 1.6-.1.1a1.6 1.6 0 0 0-.3 1.8 1.6 1.6 0 0 0 1.4 1h.2v2.2H21a1.6 1.6 0 0 0-1.4 1z"
-            />
-          </svg>
+          <i class="fa-solid fa-gear"></i>
           设置
         </router-link>
         <router-link to="/about" class="nav-item" :class="{ active: route.path === '/about' }">
-          <svg viewBox="0 0 24 24">
-            <circle cx="12" cy="12" r="9" />
-            <path d="M12 11v5M12 7.8v.1" />
-          </svg>
+          <i class="fa-solid fa-circle-info"></i>
           关于
         </router-link>
       </nav>
@@ -208,6 +197,12 @@ onUnmounted(() => {
   stroke: currentColor;
   fill: none;
   stroke-width: 1.7;
+}
+
+.nav-item i {
+  width: 17px;
+  font-size: 15px;
+  text-align: center;
 }
 
 .nav-item:hover {

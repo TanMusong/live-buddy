@@ -1,6 +1,7 @@
 import { loadEnv, type AppEnv } from '@livebuddy/shared'
 import { AiClient } from './ai/client'
 import { AutomationRegistry } from './automation/registry'
+import { AvatarService } from './avatars/service'
 import { BrowserInstanceManager } from './browser/manager'
 import { createDb, type Db } from './db'
 import { LiveEventBus } from './events/bus'
@@ -30,6 +31,8 @@ export interface Core {
   ai: AiClient
   /** 运行时配置同步：执行过程读取最新配置的统一入口 */
   runtimeConfig: RuntimeConfigCache
+  /** 主播头像服务（服务端下载缓存，前端不直接请求平台 URL） */
+  avatars: AvatarService
   /** 释放所有资源（关闭数据库、浏览器等） */
   dispose(): Promise<void>
 }
@@ -62,6 +65,7 @@ export function createCore(options: CreateCoreOptions = {}): Core {
   const settings = new SettingsManager(db, events)
   const ai = new AiClient(() => settings.load(env))
   const runtimeConfig = new RuntimeConfigCache(instances, settings, events, env)
+  const avatars = new AvatarService(instances, browsers, paths.avatarsDir, events)
 
   return {
     env,
@@ -78,6 +82,7 @@ export function createCore(options: CreateCoreOptions = {}): Core {
     settings,
     ai,
     runtimeConfig,
+    avatars,
     async dispose() {
       await login.disposeAll()
       scripts.unbindAll()
@@ -104,3 +109,4 @@ export * from './runtime/config-cache'
 export * from './ai/client'
 export * from './ai/event-message'
 export * from './platforms/douyin/gift-catalog'
+export * from './avatars/service'

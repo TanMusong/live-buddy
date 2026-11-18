@@ -7,7 +7,8 @@
 - **获取方式**：监听页面自身请求 `https://live.douyin.com/webcast/room/web/enter/`（Playwright `response.body()`），**JSON**（约 800KB），进房时自动发起一次
 - **顶层结构**：`data.{data, enter_room_id, extra, user, qrcode_url, enter_mode, room_status, partition_road_map, similar_rooms, shark_decision_conf, web_stream_url, login_lead, auth_cert_info}`
 - 已知要点：
-  - `data.data`：房间核心信息（房主 `owner{id,short_id,nickname,signature,level...}`、标题、`room_view_stats` 在线人数展示、`share_url`、`gift_msg_style` 等大量字段）
+  - `data.user`：**主播**（实测昵称与页面主播名一致；`avatar_thumb/…` 头像 URL、`id_str`、`sec_uid`）——主播头像取这里（服务端下载缓存，前端不直接请求平台图）
+  - `data.data`：实测为空对象（房间核心信息不在这里；房间列表式信息在 `webcast/feed/`，其条目含 `owner{...}`）
   - `qrcode_url` / `login_lead`：登录引导相关
   - `web_stream_url`：拉流地址结构
   - `room_status` / `enter_room_id`：房间状态与 id

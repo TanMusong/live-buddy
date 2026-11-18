@@ -7,6 +7,8 @@ export interface AppPaths {
   profilesDir: string
   dbFile: string
   logsDir: string
+  /** 主播头像缓存（服务端下载，前端不直接请求平台 URL） */
+  avatarsDir: string
 }
 
 export function resolveAppPaths(dataDir: string): AppPaths {
@@ -15,7 +17,8 @@ export function resolveAppPaths(dataDir: string): AppPaths {
     dataDir: abs,
     profilesDir: path.join(abs, 'profiles'),
     dbFile: path.join(abs, 'livebuddy.db'),
-    logsDir: path.join(abs, 'logs')
+    logsDir: path.join(abs, 'logs'),
+    avatarsDir: path.join(abs, 'avatars')
   }
 }
 
@@ -23,4 +26,5 @@ export function ensureAppPaths(paths: AppPaths): void {
   fs.mkdirSync(paths.dataDir, { recursive: true })
   fs.mkdirSync(paths.profilesDir, { recursive: true })
   fs.mkdirSync(paths.logsDir, { recursive: true })
+  fs.mkdirSync(paths.avatarsDir, { recursive: true })
 }

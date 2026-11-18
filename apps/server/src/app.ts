@@ -5,7 +5,7 @@ import Fastify, { type FastifyInstance } from 'fastify'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { z, ZodError } from 'zod'
-import { AppError, createCore, type Core } from '@livebuddy/core'
+import { AppError, createCore, sniffImageContentType, type Core } from '@livebuddy/core'
 import {
   appSettingsSchema,
   platformConfigSchemas,
@@ -158,6 +158,22 @@ function registerRoutes(app: FastifyInstance): void {
     app.core.instances.remove(id)
     reply.code(204)
     return null
+  })
+
+  /**
+   * 主播头像（实例卡片左侧图标）：服务端下载并缓存平台图片，
+   * 前端只请求本接口（不直接请求平台 URL，避免跨域）。
+   */
+  app.get('/api/instances/:id/avatar', async (req, reply) => {
+    const { id } = req.params as { id: string }
+    if (!app.core.instances.get(id)) {
+      throw new AppError(`实例不存在: ${id}`, 404)
+    }
+    const bytes = await app.core.avatars.getAvatar(id)
+    if (!bytes) {
+      throw new AppError('主播头像暂不可用', 404)
+    }
+    return reply.type(sniffImageContentType(bytes)).send(bytes)
   })
 
   app.post('/api/instances/:id/login', async (req, reply) => {

@@ -85,12 +85,24 @@ function statusOf(instance: MonitorInstance): StatusView {
   }
 }
 
-function platformIcon(platform: string): string {
-  return platform === 'douyin' ? '♪' : platform.slice(0, 1).toUpperCase()
+/** 已加载成功的主播头像（未就绪时显示平台图标） */
+const avatarLoaded = ref<Record<string, boolean>>({})
+
+function platformIconUrl(platform: string): string {
+  return `/platforms/${platform}-64.png`
 }
 
-function platformIconClass(platform: string): string {
-  return platform === 'douyin' ? 'platform-douyin' : 'platform-generic'
+function platformMiniUrl(platform: string): string {
+  return `/platforms/${platform}-32.png`
+}
+
+/** 登录成功后获取主播头像（后端代理下载，前端不直接请求平台 URL） */
+function showAvatar(instance: MonitorInstance): boolean {
+  return instance.loginUsername !== '' || instance.runStatus === 'running'
+}
+
+function avatarUrl(instanceId: string): string {
+  return `/api/instances/${instanceId}/avatar`
 }
 
 function canLogin(runStatus: string): boolean {
@@ -171,10 +183,7 @@ async function removeInstance(id: string, name: string): Promise<void> {
     <div class="overview">
       <div class="metric">
         <div class="metric-icon">
-          <svg viewBox="0 0 24 24">
-            <rect x="3.5" y="4" width="17" height="16" rx="2.5" />
-            <path d="M8 8h8M8 12h5" />
-          </svg>
+          <i class="fa-solid fa-table-list"></i>
         </div>
         <div>
           <div class="metric-label">实例总数</div>
@@ -185,9 +194,7 @@ async function removeInstance(id: string, name: string): Promise<void> {
       </div>
       <div class="metric">
         <div class="metric-icon green">
-          <svg viewBox="0 0 24 24">
-            <path d="M5 12.5 9.2 17 19 7" />
-          </svg>
+          <i class="fa-solid fa-circle-check"></i>
         </div>
         <div>
           <div class="metric-label">运行中</div>
@@ -199,10 +206,7 @@ async function removeInstance(id: string, name: string): Promise<void> {
       </div>
       <div class="metric">
         <div class="metric-icon amber">
-          <svg viewBox="0 0 24 24">
-            <path d="M9 8v8M15 8v8" />
-            <circle cx="12" cy="12" r="9" />
-          </svg>
+          <i class="fa-solid fa-circle-pause"></i>
         </div>
         <div>
           <div class="metric-label">已暂停</div>
@@ -274,12 +278,22 @@ async function removeInstance(id: string, name: string): Promise<void> {
     <div class="instance-list">
       <article v-for="instance in filteredInstances" :key="instance.id" class="instance">
         <div class="instance-main">
-          <div class="platform-icon" :class="platformIconClass(instance.platform)">
-            {{ platformIcon(instance.platform) }}
+          <div class="platform-icon">
+            <img class="platform-img" :src="platformIconUrl(instance.platform)" alt="平台图标" />
+            <img
+              v-if="showAvatar(instance)"
+              class="platform-img avatar-img"
+              :class="{ visible: avatarLoaded[instance.id] }"
+              :src="avatarUrl(instance.id)"
+              alt="主播头像"
+              @load="avatarLoaded[instance.id] = true"
+              @error="avatarLoaded[instance.id] = false"
+            />
           </div>
           <div class="instance-text">
             <div class="instance-name">{{ instance.name }}</div>
             <div class="instance-sub">
+              <img class="platform-mini" :src="platformMiniUrl(instance.platform)" alt="" />
               {{ store.platformName(instance.platform) }} · {{ instance.roomUrl }}
             </div>
           </div>
@@ -441,6 +455,10 @@ async function removeInstance(id: string, name: string): Promise<void> {
   stroke: currentColor;
   fill: none;
   stroke-width: 1.7;
+}
+
+.metric-icon i {
+  font-size: 17px;
 }
 
 .metric-label {
@@ -644,24 +662,41 @@ async function removeInstance(id: string, name: string): Promise<void> {
 }
 
 .platform-icon {
+  position: relative;
   width: 38px;
   height: 38px;
   flex: 0 0 38px;
   border-radius: 11px;
-  display: grid;
-  place-items: center;
-  font-size: 16px;
-  font-weight: 700;
-}
-
-.platform-douyin {
+  overflow: hidden;
   background: #242a31;
-  color: #f2f4f6;
 }
 
-.platform-generic {
-  background: #282b3c;
-  color: #8ba9ff;
+.platform-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* 主播头像加载成功后淡入替换平台图标 */
+.avatar-img {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+.avatar-img.visible {
+  opacity: 1;
+}
+
+.platform-mini {
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  vertical-align: -2px;
+  margin-right: 4px;
+  object-fit: cover;
 }
 
 .instance-text {
