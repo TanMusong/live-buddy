@@ -78,7 +78,8 @@ docker/           Dockerfile 与 compose
 - **平台脚本包（PlatformScriptPack）**：每平台一个目录，含 `login`（登录/二维码/登录失效识别）、`hook`（开播判定、消息监听）、`reply`（发弹幕）三份脚本；模板 `platforms/template/`。
 - **登录流程**：`login/flow.ts` 编排——进登录页 → 轮询捕获二维码（自动刷新即重发事件）→ 扫码成功取用户名 / 失败提示前端。
 - **AutomationHandler**：`name + interestedKinds + handle(event)`，按事件类型订阅分发；回复动作经平台 `reply` 脚本执行。
-- **平台配置（platformConfig）**：结构随平台而异（Zod schema / 预设 / 默认值在 `packages/shared/src/automation/`），JSON 存于实例行，API 边界校验；AI 开关依赖程序设置的 AI 配置（界面未实现，暂用 `/api/settings` 的 `aiConfigured` 标志）。
+- **平台配置（platformConfig）**：结构随平台而异（Zod schema / 默认值在 `packages/shared/src/automation/`），JSON 存于实例行，API 边界校验；AI 开关依赖**程序设置**的 AI 配置（`isAiConfigured`）。AI 开启时实例只**选择**程序设置中的提示词模板（`promptTemplateId`），不提供实例级提示词编辑（D13）。
+- **程序设置（AppSettings）**：与平台无关，单行 JSON 存 `app_settings`——AI 开关/请求 URL/请求类型/Token/maxContext/模型 + 四类提示词模板库（欢迎/感谢点赞/感谢礼物/回复）；设置页 `/settings`。
 
 详细实体关系见 `docs/domain-model.md`。
 
@@ -145,8 +146,7 @@ pnpm --filter @livebuddy/core db:generate   # 修改 schema 后生成迁移（�
 - douyin 页面改版会使登录选择器失效（fail-fast 抛错/返回 null），需回归 `platforms/douyin/login.ts`。
 - 登录后的自动刷新循环、暂停语义的运行时执行（未开播暂停刷新/开播暂停回复）尚未实现。
 - 扫码登录全流程已真机验证（二维码展示/过期自动刷新/扫码/跳转成功/用户名提取/Profile 保活）；`tools/login-lab.cjs` 是人工扫码测试工具。
-- 欢迎/感谢/轮播/AI 回复等自动化处理器尚未实现；**平台配置的输入/显示/保存已实现**（douyin，见 D12），但自动化执行尚未应用配置。
-- 程序设置（AI 的 URL/Token/接口类型）界面未实现；平台 AI 开关依赖 `GET /api/settings` 的 `aiConfigured`（现取自 LB_AI_* 环境变量，未来改程序设置存储）。
+- 欢迎/感谢/轮播/AI 回复等自动化处理器尚未实现；**平台配置与程序设置的输入/显示/保存已实现**（D12/D13），但自动化执行尚未应用配置。
 - 实例日志的清理/滚动策略未定。
 - 完整管理后台页面（界面只有总览与关于两个骨架页）。
 - Electron 生产打包流程未执行（方案已定：electron-builder + ZIP，见 `apps/desktop/electron-builder.yml`）。

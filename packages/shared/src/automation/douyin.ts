@@ -1,42 +1,6 @@
 import { z } from 'zod'
 import { messageGroupSchema, messagePickModeSchema } from './shared'
 
-/** 性格预设：下拉框选项，prompt 为默认提示词（可在界面上修改） */
-export interface PersonalityPreset {
-  id: string
-  label: string
-  prompt: string
-}
-
-export const DOUYIN_PERSONALITY_PRESETS: PersonalityPreset[] = [
-  {
-    id: 'warm-host',
-    label: '热情主播',
-    prompt:
-      '你是直播间里热情爽朗的主播，说话带感叹号和语气词，主动夸赞观众，永远元气满满，回复简短口语化。'
-  },
-  {
-    id: 'cool-sister',
-    label: '高冷御姐',
-    prompt: '你是直播间的高冷御姐，话少而精，语气淡然带一点慵懒，偶尔冒出一句反差的关心。'
-  },
-  {
-    id: 'funny-guy',
-    label: '搞笑担当',
-    prompt: '你是直播间的搞笑担当，擅长接梗和自嘲，语言幽默夸张，让观众忍不住笑出声。'
-  },
-  {
-    id: 'gentle-guide',
-    label: '温柔知性',
-    prompt: '你是直播间的温柔知性主播，语气温柔体贴，善解人意，像朋友一样和观众聊天。'
-  },
-  {
-    id: 'energetic-girl',
-    label: '元气少女',
-    prompt: '你是直播间的元气少女，声音软萌可爱，充满好奇心，喜欢用可爱的语气词和颜文字。'
-  }
-]
-
 const messageGroupWithSwitch = messageGroupSchema.extend({
   enabled: z.boolean()
 })
@@ -65,7 +29,7 @@ const rotationSchema = z
     if (!value.byTime && !value.byMessageCount) {
       ctx.addIssue({ code: 'custom', message: '间隔选项至少启用一项', path: ['byTime'] })
     }
-    if (value.byTime && value.templates.length === 0 && value.enabled) {
+    if (value.enabled && value.templates.length === 0) {
       ctx.addIssue({ code: 'custom', message: '至少需要一条消息模板', path: ['templates'] })
     }
   })
@@ -73,7 +37,9 @@ const rotationSchema = z
 const dialogueSchema = z.object({
   enabled: z.boolean(),
   /** 对话触发方式 */
-  trigger: z.enum(['ai', 'webhook'])
+  trigger: z.enum(['ai', 'webhook']),
+  /** AI 触发时：所选回复提示词模板 id（模板在程序设置中定义） */
+  promptTemplateId: z.string()
 })
 
 export const douyinConfigSchema = z
@@ -99,9 +65,32 @@ export const douyinConfigSchema = z
         })
       }
     }
+    // AI 开启时必须选择提示词模板（只选不编辑）
+    const checkPrompt = (
+      path: [string, string],
+      group: { enabled: boolean; aiEnabled: boolean; promptTemplateId: string }
+    ): void => {
+      if (group.enabled && group.aiEnabled && !group.promptTemplateId) {
+        ctx.addIssue({
+          code: 'custom',
+          message: '请选择提示词模板',
+          path: [...path, 'promptTemplateId']
+        })
+      }
+    }
     checkTemplates(['welcome', 'templates'], cfg.welcome)
     checkTemplates(['like', 'templates'], cfg.like)
     checkTemplates(['giftThanks', 'templates'], cfg.giftThanks)
+    checkPrompt(['welcome', 'promptTemplateId'], cfg.welcome)
+    checkPrompt(['like', 'promptTemplateId'], cfg.like)
+    checkPrompt(['giftThanks', 'promptTemplateId'], cfg.giftThanks)
+    if (cfg.dialogue.enabled && cfg.dialogue.trigger === 'ai' && !cfg.dialogue.promptTemplateId) {
+      ctx.addIssue({
+        code: 'custom',
+        message: '请选择提示词模板',
+        path: ['dialogue', 'promptTemplateId']
+      })
+    }
   })
 
 export type DouyinPlatformConfig = z.infer<typeof douyinConfigSchema>
@@ -114,7 +103,6 @@ export const platformConfigSchemas: Record<string, z.ZodTypeAny> = {
 }
 
 export function createDefaultDouyinConfig(): DouyinPlatformConfig {
-  const preset = DOUYIN_PERSONALITY_PRESETS[0]
   return {
     platform: 'douyin',
     welcome: {
@@ -124,8 +112,7 @@ export function createDefaultDouyinConfig(): DouyinPlatformConfig {
       aiEnabled: false,
       templates: ['欢迎 {user} 来到直播间，点点关注不迷路～'],
       pickMode: 'random',
-      personality: preset.id,
-      prompt: preset.prompt
+      promptTemplateId: ''
     },
     like: {
       enabled: false,
@@ -133,8 +120,7 @@ export function createDefaultDouyinConfig(): DouyinPlatformConfig {
       aiEnabled: false,
       templates: ['感谢 {user} 的点赞！'],
       pickMode: 'random',
-      personality: preset.id,
-      prompt: preset.prompt
+      promptTemplateId: ''
     },
     giftThanks: {
       enabled: false,
@@ -142,8 +128,7 @@ export function createDefaultDouyinConfig(): DouyinPlatformConfig {
       aiEnabled: false,
       templates: ['谢谢 {user} 送的礼物，老板大气！'],
       pickMode: 'random',
-      personality: preset.id,
-      prompt: preset.prompt
+      promptTemplateId: ''
     },
     rotation: {
       enabled: false,
@@ -156,7 +141,8 @@ export function createDefaultDouyinConfig(): DouyinPlatformConfig {
     },
     dialogue: {
       enabled: false,
-      trigger: 'ai'
+      trigger: 'ai',
+      promptTemplateId: ''
     }
   }
 }

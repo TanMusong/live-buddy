@@ -2,6 +2,13 @@
 
 按时间倒序记录会影响全局的技术选择。变更技术栈前先在此补充记录。
 
+## D13. 程序设置与提示词模板集中管理（2026-11，用户规范）
+
+- 决策：**程序设置**（与平台无关，单行 JSON 存 `app_settings` 表）包含：AI 开关、AI request url、AI request type（`openai | anthropic | custom`）、token、maxContext、模型，以及**四类提示词模板库**（欢迎 / 感谢点赞 / 感谢礼物 / 回复，每类多条 `{id,label,prompt}`）。`GET/PUT /api/settings`，设置页（路由 `/settings`）承载输入与编辑。
+- **实例侧取消提示词编辑**：平台配置中 AI 开启时只保留「提示词模板」下拉选择（按模块对应类别；对话 AI 触发选「回复」类），校验要求启用 AI 时必选模板；模板内容一律在程序设置中维护，实例只存模板 id。
+- AI 可用条件（`isAiConfigured`）：AI 开关开启且 url/token/model 均非空；不满足时实例配置的 AI 开关禁用。默认 AI 字段可从 `LB_AI_*` 环境变量带入（未保存设置时的初值）。
+- 影响：原内置「性格预设」（DOUYIN_PERSONALITY_PRESETS）删除；实例配置 JSON 中 `personality/prompt` 字段由 `promptTemplateId` 取代（加载时归一化，脏数据回退默认）。
+
 ## D12. 平台配置存储与 AI 依赖（2026-11，用户规范）
 
 - 决策：**配置结构随平台而异**（用户规范）：每平台一套 Zod schema + 默认值 + 性格预设，放在 `packages/shared/src/automation/`（前后端共享单一真相源）；实例表新增 `platform_config` 列存 JSON，API 边界用对应平台 schema 校验（`platformConfigSchemas` 映射）。抖音配置含五模块：欢迎（含等级门槛）/点赞/感谢礼物（消息组：冷却、AI 开关、模板数组+随机|顺序、性格下拉+提示词）/轮播（时间与消息数双触发条件，至少一项）/对话（AI|Webhook 触发）。**只做输入/显示/保存，不实现实际应用**。

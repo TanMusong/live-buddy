@@ -1,30 +1,20 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import { DOUYIN_PERSONALITY_PRESETS, type MessageGroupConfig } from '@livebuddy/shared'
-import PromptEditDialog from './PromptEditDialog.vue'
+import type { MessageGroupConfig, PromptTemplate } from '@livebuddy/shared'
 import TemplateListEditor from './TemplateListEditor.vue'
 
 interface GroupLike extends MessageGroupConfig {
   minLevel?: number
 }
 
-const props = defineProps<{
+defineProps<{
   aiConfigured: boolean
   /** 欢迎消息带等级门槛 */
   showLevel?: boolean
-  /** 用于提示词编辑弹窗标题 */
-  label: string
+  /** 可选的提示词模板（来自程序设置） */
+  promptTemplates: PromptTemplate[]
 }>()
 
 const group = defineModel<GroupLike>('group', { required: true })
-const promptVisible = ref(false)
-
-function onPersonalityChange(personality: string): void {
-  const preset = DOUYIN_PERSONALITY_PRESETS.find((p) => p.id === personality)
-  if (preset) {
-    group.value.prompt = preset.prompt
-  }
-}
 </script>
 
 <template>
@@ -33,14 +23,14 @@ function onPersonalityChange(personality: string): void {
       <el-input-number v-model="group.cooldownSec" :min="0" :max="86400" />
     </el-form-item>
 
-    <el-form-item v-if="props.showLevel" label="等级门槛">
+    <el-form-item v-if="showLevel" label="等级门槛">
       <el-input-number v-model="group.minLevel" :min="0" :max="100" />
       <span class="hint">只欢迎达到该等级及以上的用户</span>
     </el-form-item>
 
     <el-form-item label="AI 回复">
-      <el-switch v-model="group.aiEnabled" :disabled="!props.aiConfigured" />
-      <span v-if="!props.aiConfigured" class="hint">需先在程序设置中完成 AI 配置</span>
+      <el-switch v-model="group.aiEnabled" :disabled="!aiConfigured" />
+      <span v-if="!aiConfigured" class="hint">需先在设置中完成 AI 配置</span>
     </el-form-item>
 
     <template v-if="!group.aiEnabled">
@@ -56,26 +46,18 @@ function onPersonalityChange(personality: string): void {
     </template>
 
     <template v-else>
-      <el-form-item label="性格">
-        <div class="personality-row">
-          <el-select v-model="group.personality" @change="onPersonalityChange">
-            <el-option
-              v-for="preset in DOUYIN_PERSONALITY_PRESETS"
-              :key="preset.id"
-              :label="preset.label"
-              :value="preset.id"
-            />
-          </el-select>
-          <el-button @click="promptVisible = true">编辑提示词</el-button>
-        </div>
+      <el-form-item label="提示词模板">
+        <el-select v-model="group.promptTemplateId" placeholder="选择提示词模板" class="tpl-select">
+          <el-option
+            v-for="tpl in promptTemplates"
+            :key="tpl.id"
+            :label="tpl.label"
+            :value="tpl.id"
+          />
+        </el-select>
+        <span v-if="promptTemplates.length === 0" class="hint"> 请先在设置中添加提示词模板 </span>
       </el-form-item>
     </template>
-
-    <PromptEditDialog
-      v-model:visible="promptVisible"
-      v-model:prompt="group.prompt"
-      :title="props.label"
-    />
   </div>
 </template>
 
@@ -92,13 +74,7 @@ function onPersonalityChange(personality: string): void {
   color: #909399;
 }
 
-.personality-row {
-  display: flex;
-  gap: 8px;
-  width: 100%;
-}
-
-.personality-row .el-select {
-  flex: 1;
+.tpl-select {
+  width: 260px;
 }
 </style>

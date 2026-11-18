@@ -1,6 +1,7 @@
 import type {
   ApiError,
   ApiHealth,
+  AppSettings,
   LogRecord,
   MonitorInstance,
   PlatformConfig
@@ -62,6 +63,12 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ config })
     }),
-  getSettings: () => request<{ aiConfigured: boolean }>('/api/settings'),
+  getSettings: () => request<AppSettings>('/api/settings'),
+  updateSettings: (settings: AppSettings) =>
+    request<AppSettings>('/api/settings', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(settings)
+    }),
   listLogs: () => request<LogRecord[]>('/api/logs?limit=20')
 }

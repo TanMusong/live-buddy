@@ -7,7 +7,13 @@ export const router = createRouter({
       path: '/',
       name: 'home',
       component: () => import('../views/HomeView.vue'),
-      meta: { title: '总览' }
+      meta: { title: '直播实例' }
+    },
+    {
+      path: '/settings',
+      name: 'settings',
+      component: () => import('../views/SettingsView.vue'),
+      meta: { title: '设置' }
     },
     {
       path: '/about',

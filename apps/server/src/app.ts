@@ -6,7 +6,12 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { z, ZodError } from 'zod'
 import { AppError, createCore, type Core } from '@livebuddy/core'
-import { platformConfigSchemas, type ApiHealth, type PlatformConfig } from '@livebuddy/shared'
+import {
+  appSettingsSchema,
+  platformConfigSchemas,
+  type ApiHealth,
+  type PlatformConfig
+} from '@livebuddy/shared'
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -86,13 +91,16 @@ function registerRoutes(app: FastifyInstance): void {
   }))
 
   /**
-   * 程序设置（与平台无关）只读视图。
-   * 完整的程序设置界面尚未实现；此处仅暴露平台配置依赖的 AI 配置就绪标志
-   * （来源为环境变量 LB_AI_BASE_URL / LB_AI_API_KEY，未来改为程序设置存储）。
+   * 程序设置（与平台无关）：AI 配置 + 提示词模板库。
+   * 未保存过时返回默认值（AI 字段可从 LB_AI_* 环境变量带入）。
    */
-  app.get('/api/settings', async () => ({
-    aiConfigured: Boolean(app.core.env.LB_AI_BASE_URL && app.core.env.LB_AI_API_KEY)
-  }))
+  app.get('/api/settings', async () => app.core.settings.load(app.core.env))
+
+  app.put('/api/settings', async (req) => {
+    const settings = appSettingsSchema.parse(req.body)
+    app.core.settings.save(settings)
+    return settings
+  })
 
   app.get('/api/platforms', async () =>
     app.core.platforms.list().map((p) => ({ id: p.id, displayName: p.displayName }))

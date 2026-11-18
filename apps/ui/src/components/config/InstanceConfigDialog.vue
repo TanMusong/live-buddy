@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import type { MonitorInstance } from '@livebuddy/shared'
+import type { AppSettings, MonitorInstance } from '@livebuddy/shared'
 import {
   createDefaultDouyinConfig,
   douyinConfigSchema,
+  isAiConfigured,
   type DouyinPlatformConfig
 } from '@livebuddy/shared'
 import { api } from '@/api/client'
@@ -16,25 +17,46 @@ const emit = defineEmits<{ saved: [] }>()
 const visible = defineModel<boolean>({ required: true })
 
 const config = ref<DouyinPlatformConfig | null>(null)
-const aiConfigured = ref(false)
+const settings = ref<AppSettings | null>(null)
 const saving = ref(false)
 const openPanels = ref(['welcome'])
+
+const aiConfigured = computed(() => (settings.value ? isAiConfigured(settings.value) : false))
+const replyTemplates = computed(() => settings.value?.prompts.reply ?? [])
 
 watch(visible, async (open) => {
   if (!open || !props.instance) {
     return
   }
   try {
-    const [result, settings] = await Promise.all([
+    const [result, appSettings] = await Promise.all([
       api.getInstanceConfig(props.instance.id),
       api.getSettings()
     ])
-    aiConfigured.value = settings.aiConfigured
-    config.value = (result.config as DouyinPlatformConfig | null) ?? createDefaultDouyinConfig()
+    settings.value = appSettings
+    config.value = normalizeConfig(result.config as DouyinPlatformConfig | null)
   } catch (e) {
     ElMessage.error(e instanceof Error ? e.message : String(e))
   }
 })
+
+/** 兼容旧配置（personality/prompt 字段已被 promptTemplateId 取代） */
+function normalizeConfig(raw: DouyinPlatformConfig | null): DouyinPlatformConfig {
+  const defaults = createDefaultDouyinConfig()
+  if (!raw) {
+    return defaults
+  }
+  const parsed = douyinConfigSchema.safeParse({
+    ...defaults,
+    ...raw,
+    welcome: { ...defaults.welcome, ...raw.welcome },
+    like: { ...defaults.like, ...raw.like },
+    giftThanks: { ...defaults.giftThanks, ...raw.giftThanks },
+    rotation: { ...defaults.rotation, ...raw.rotation },
+    dialogue: { ...defaults.dialogue, ...raw.dialogue }
+  })
+  return parsed.success ? parsed.data : defaults
+}
 
 function close(): void {
   visible.value = false
@@ -78,7 +100,7 @@ async function save(): Promise<void> {
         type="info"
         :closable="false"
         show-icon
-        title="AI 配置未完成，各模块的 AI 回复暂不可开启（程序设置中配置 AI 的 URL / Token 后可用）"
+        title="AI 配置未完成，各模块的 AI 回复暂不可开启（请在设置中配置 AI 并打开开关）"
       />
 
       <el-form label-width="150px" class="config-form">
@@ -92,7 +114,7 @@ async function save(): Promise<void> {
               <MessageGroupFields
                 v-model:group="config.welcome"
                 :ai-configured="aiConfigured"
-                label="欢迎消息"
+                :prompt-templates="settings?.prompts.welcome ?? []"
                 show-level
               />
             </template>
@@ -107,7 +129,7 @@ async function save(): Promise<void> {
               <MessageGroupFields
                 v-model:group="config.like"
                 :ai-configured="aiConfigured"
-                label="点赞消息"
+                :prompt-templates="settings?.prompts.like ?? []"
               />
             </template>
           </el-collapse-item>
@@ -121,7 +143,7 @@ async function save(): Promise<void> {
               <MessageGroupFields
                 v-model:group="config.giftThanks"
                 :ai-configured="aiConfigured"
-                label="感谢礼物消息"
+                :prompt-templates="settings?.prompts.giftThanks ?? []"
               />
             </template>
           </el-collapse-item>
@@ -169,6 +191,23 @@ async function save(): Promise<void> {
                   <el-radio value="webhook">Webhook</el-radio>
                 </el-radio-group>
               </el-form-item>
+              <el-form-item v-if="config.dialogue.trigger === 'ai'" label="提示词模板">
+                <el-select
+                  v-model="config.dialogue.promptTemplateId"
+                  placeholder="选择回复提示词模板"
+                  class="tpl-select"
+                >
+                  <el-option
+                    v-for="tpl in replyTemplates"
+                    :key="tpl.id"
+                    :label="tpl.label"
+                    :value="tpl.id"
+                  />
+                </el-select>
+                <span v-if="replyTemplates.length === 0" class="hint">
+                  请先在设置中添加回复提示词模板
+                </span>
+              </el-form-item>
             </template>
           </el-collapse-item>
         </el-collapse>
@@ -205,5 +244,9 @@ async function save(): Promise<void> {
   margin-left: 8px;
   font-size: 12px;
   color: #909399;
+}
+
+.tpl-select {
+  width: 260px;
 }
 </style>

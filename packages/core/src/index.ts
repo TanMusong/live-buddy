@@ -10,6 +10,7 @@ import { ensureAppPaths, resolveAppPaths, type AppPaths } from './paths'
 import { douyinPack } from './platforms/douyin'
 import { PlatformRegistry } from './platforms/registry'
 import { InstanceScriptRuntime } from './scripts/runtime'
+import { SettingsManager } from './settings/manager'
 
 export interface Core {
   env: AppEnv
@@ -23,6 +24,7 @@ export interface Core {
   scripts: InstanceScriptRuntime
   login: LoginService
   logs: LogRecorder
+  settings: SettingsManager
   /** 释放所有资源（关闭数据库、浏览器等） */
   dispose(): Promise<void>
 }
@@ -52,6 +54,7 @@ export function createCore(options: CreateCoreOptions = {}): Core {
   const login = new LoginService({ instances, platforms, browsers, scripts, events })
   const logs = new LogRecorder(db)
   logs.attach(events)
+  const settings = new SettingsManager(db)
 
   return {
     env,
@@ -65,6 +68,7 @@ export function createCore(options: CreateCoreOptions = {}): Core {
     scripts,
     login,
     logs,
+    settings,
     async dispose() {
       await login.disposeAll()
       scripts.unbindAll()
@@ -86,3 +90,4 @@ export * from './scripts/runtime'
 export * from './login/flow'
 export * from './login/service'
 export * from './logs/recorder'
+export * from './settings/manager'

@@ -1,6 +1,12 @@
 import { sqliteTable, integer, text } from 'drizzle-orm/sqlite-core'
 import type { InstanceRunStatus, LiveStatus, LogLevel } from '@livebuddy/shared'
 
+/** 程序设置（与平台无关）：单行存储，value 为 AppSettings JSON */
+export const appSettings = sqliteTable('app_settings', {
+  id: text('id').primaryKey(),
+  value: text('value').notNull()
+})
+
 /**
  * 监控实例表。
  * runStatus 与 liveStatus 分开存储：前者是实例生命周期，后者是直播间开播状态。
@@ -35,4 +41,4 @@ export const instanceLogs = sqliteTable('instance_logs', {
 })
 
 /** 迁移记录由 drizzle-kit 管理，这里不额外建表 */
-export const schema = { instances, instanceLogs }
+export const schema = { appSettings, instances, instanceLogs }

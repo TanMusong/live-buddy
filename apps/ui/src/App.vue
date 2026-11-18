@@ -11,7 +11,16 @@ const loginStore = useLoginStore()
 
 let unsubscribe: (() => void) | undefined
 
-const pageTitle = computed(() => (route.path === '/about' ? '关于' : '直播实例'))
+const pageTitle = computed(() => {
+  switch (route.path) {
+    case '/settings':
+      return '设置'
+    case '/about':
+      return '关于'
+    default:
+      return '直播实例'
+  }
+})
 const healthy = computed(() => Boolean(appStore.health) && !appStore.error)
 const instanceCount = computed(() => appStore.instances.length)
 
@@ -66,6 +75,19 @@ onUnmounted(() => {
 
       <div class="nav-label nav-label-gap">系统</div>
       <nav class="nav">
+        <router-link
+          to="/settings"
+          class="nav-item"
+          :class="{ active: route.path === '/settings' }"
+        >
+          <svg viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r="3" />
+            <path
+              d="M19.2 14.4a1.6 1.6 0 0 0 .3 1.8l.1.1-1.6 1.6-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.4v.2h-2.2v-.2a1.6 1.6 0 0 0-1-1.4 1.6 1.6 0 0 0-1.8.3l-.1.1-1.6-1.6.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.4-1H7v-2.2h.2a1.6 1.6 0 0 0 1.4-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1 1.6-1.6.1.1a1.6 1.6 0 0 0 1.8.3 1.6 1.6 0 0 0 1-1.4V6h2.2v.2a1.6 1.6 0 0 0 1 1.4 1.6 1.6 0 0 0 1.8-.3l.1-.1 1.6 1.6-.1.1a1.6 1.6 0 0 0-.3 1.8 1.6 1.6 0 0 0 1.4 1h.2v2.2H21a1.6 1.6 0 0 0-1.4 1z"
+            />
+          </svg>
+          设置
+        </router-link>
         <router-link to="/about" class="nav-item" :class="{ active: route.path === '/about' }">
           <svg viewBox="0 0 24 24">
             <circle cx="12" cy="12" r="9" />

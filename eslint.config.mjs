@@ -19,6 +19,11 @@ export default tseslint.config(
   ...pluginVue.configs['flat/recommended'],
   {
     files: ['**/*.{ts,mts,tsx,vue}'],
+    languageOptions: {
+      globals: {
+        crypto: 'readonly'
+      }
+    },
     rules: {
       '@typescript-eslint/no-unused-vars': [
         'error',
