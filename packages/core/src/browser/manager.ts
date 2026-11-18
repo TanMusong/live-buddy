@@ -10,6 +10,18 @@ export interface BrowserInstanceOptions {
 }
 
 /**
+ * 与真实浏览器一致的默认上下文参数。
+ * 实测：使用 Playwright 默认指纹（HeadlessChrome UA 等）时，抖音 im/fetch
+ * 消息流会被降级为空响应、聊天列表不渲染——必须使用常规浏览器指纹。
+ */
+const DEFAULT_CONTEXT_OPTIONS = {
+  userAgent:
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36',
+  viewport: { width: 1280, height: 800 },
+  locale: 'zh-CN'
+}
+
+/**
  * 浏览器实例管理：每个监控实例一个独立 Chromium 持久化会话，
  * Profile 目录互相隔离，登录态保存在各自的 Profile 中。
  */
@@ -36,6 +48,7 @@ export class BrowserInstanceManager {
 
     const executablePath = options.executablePath ?? this.defaultExecutablePath
     const context = await chromium.launchPersistentContext(userDataDir, {
+      ...DEFAULT_CONTEXT_OPTIONS,
       headless: options.headless ?? true,
       ...(executablePath ? { executablePath } : {})
     })

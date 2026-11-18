@@ -4,7 +4,7 @@
 
 ## D14. 消息捕获、礼物解析与运行时配置同步（2026-11）
 
-- **捕获解析**（douyin hook）：页面注入采集脚本（只读监听，不点击/不发送）——聊天/进场/点赞/礼物四类消息与事件全部解析。稳定锚点优先（`webcast-chatroom___*` 类名、文本关键词、DOM 结构关系、徽章 URL），混淆 class 仅作兜底。用户等级取徽章 URL（`user_grade_level_v1_N` / `league_icon_level_N`）。**普通进场与高等级进场合并为单条 `viewer.joined`**（level 供欢迎按等级判断——欢迎功能实现时按此单入口设计）。注入脚本不得引用模块作用域常量（注入时只序列化函数本体）。
+- **捕获解析**（douyin hook，双通道）：**主通道为 IM 消息流**（`/webcast/im/fetch/` protobuf，实测解码：聊天/进场/点赞带昵称与等级徽章、点赞计数、消息 msgId；礼物带 giftId 可按图鉴精确取价，字段号待礼物样本校准，校验不过回退 DOM）；**兜底通道为 DOM 注入采集**（结构+文本+徽章解析）。两通道按内容键去重。注意：**浏览器指纹必须是常规 Chrome（UA 等）**——Playwright 默认 HeadlessChrome 指纹会让 im/fetch 降级为空流（已写入 BrowserInstanceManager 默认上下文）。用户等级取徽章 URL（`user_grade_level_v1_N` / `league_icon_level_N`，消息流与 DOM 同源）。**普通进场与高等级进场合并为单条 `viewer.joined`**。注入脚本不得引用模块作用域常量（注入时只序列化函数本体）。
 - **礼物名称与价值**：礼物在页面显示为图片+数量，名称/价值不在 DOM——监听页面自身 `/webcast/gift/list/`（1400+ 条，含 `name`/`diamond_count`/`image.uri`）与 `gift/exhibition` 响应构建**礼物图鉴**，按图片 URI 哈希/名称解析（diamond_count 即钻石价值）。图鉴监听须在导航前挂载；事件先到则延迟解析兜底。im/fetch 为 protobuf 消息流，可作未来增强（未采用）。
 - **换皮机制实测有两类**：①皮肤=独立礼物条目（如 Thuglife 系：暖阳Thuglife 等，独立 id/图/价，条目名=主题+礼物名）；②皮肤=宿主礼物的动效资产（如 万象烟花：`asset_ids` 多资产，资产名在 `/webcast/assets/effects/`，礼物名/价仅基底一份）。**用户实测确认：换皮零加价**（万象烟花 688 钻、腾飞烟火皮肤 +0 钻），皮肤展示图独立于图鉴（实测皮肤图哈希不在 gift/list 与 assets/effects，来源为皮肤面板侧数据）。因此换皮场景价格解析安全：图不中图鉴时按名称兜底取基底/条目价即实付价；皮肤名播报需另接皮肤面板数据或消息流（待用户提供面板请求）。
 - **配置同步执行**（RuntimeConfigCache）：配置保存广播 `instance.config_changed` / `settings.changed`；执行过程统一经缓存读取最新配置（读穿 + 事件失效），WS 同步前端形成「界面改配置 → 运行时即时生效」。

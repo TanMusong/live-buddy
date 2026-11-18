@@ -34,6 +34,17 @@ export class GiftCatalog {
     return this.byName.size
   }
 
+  /** 按礼物 id 精确查询（消息流解码出的 giftId 即图鉴 id，可根治同名/换皮歧义） */
+  getById(id: number): GiftInfo | undefined {
+    for (const list of this.byName.values()) {
+      const found = list.find((g) => g.id === id)
+      if (found) {
+        return found
+      }
+    }
+    return undefined
+  }
+
   /** 解析 /webcast/gift/list/ 响应（data.pages[].gifts[]） */
   loadFromGiftListResponse(body: string): number {
     let parsed: unknown

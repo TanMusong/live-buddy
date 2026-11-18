@@ -1,17 +1,22 @@
 import type { Page, Response } from 'playwright'
 import type { LiveStatus } from '@livebuddy/shared'
-import type { PlatformEvent, PlatformEventEmitter, PlatformHookScript } from '../types'
+import type { PlatformEventEmitter, PlatformHookScript } from '../types'
 import { GiftCatalog, type GiftResolution } from './gift-catalog'
+import { parseImBatch, type ImEvent } from './im-protocol'
 import { installDouyinCapture, type RawCapture } from './inject'
 
 /**
- * 抖音直播 hook：直播间消息/事件的捕获与解析（监听页面 DOM 与页面自身请求）。
+ * 抖音直播 hook：直播间消息/事件的捕获与解析。
  *
- * - 注入采集脚本（结构+文本+徽章解析，稳定锚点优先）→ 原始事件回传
- * - 礼物名称与钻石价值：监听页面自身的 `/webcast/gift/list/`、`gift/exhibition`
- *   响应构建礼物图鉴，按图片标识/名称解析（兜底保留 DOM 文本名）
- * - 进场事件：普通/高等级进场合并为 viewer.joined，level 供等级判断
- * - 只读监听：不点击、不发送、不模拟任何用户操作
+ * 双通道（页面自身行为，只读监听，不点击/不发送）：
+ * - **主通道：IM 消息流**（`/webcast/im/fetch/` protobuf）——聊天/进场/点赞/礼物，
+ *   带昵称、等级（徽章 URL）、点赞计数；礼物带 giftId 可按图鉴精确取价
+ * - **兜底通道：DOM 注入采集**（结构+文本+徽章解析）——与主通道按内容键去重
+ *
+ * 礼物名称与价值：监听页面自身 `gift/list`、`gift/exhibition` 响应构建礼物图鉴；
+ * 消息流 giftId 校验通过才采用（字段号待礼物样本校准），否则走 DOM 解析。
+ *
+ * 进场事件：普通/高等级进场合并为 viewer.joined，level 供等级判断。
  */
 
 const OFFLINE_MARKERS = ['直播已结束', '已结束直播', '主播已下播', '未开播', '暂未开播', '主播不在']
@@ -109,75 +114,128 @@ export const hook: PlatformHookScript = {
       return true
     }
 
-    const publish = (event: PlatformEvent): void => {
-      emit(event)
+    // ===== 事件装配（IM 与 DOM 共用去重键，后到者丢弃） =====
+
+    const publishChat = (user: string, content: string, level?: number): void => {
+      if (!remember(`chat|${user}|${content}|${Math.floor(Date.now() / 3000)}`)) {
+        return
+      }
+      emit({
+        kind: 'chat.message',
+        payload: { user, content, ...(level !== undefined ? { level } : {}) }
+      })
     }
 
+    const publishEnter = (user: string, level?: number): void => {
+      if (!remember(`enter|${user}|${Math.floor(Date.now() / 2000)}`)) {
+        return
+      }
+      emit({
+        kind: 'viewer.joined',
+        payload: { user, ...(level !== undefined ? { level } : {}) }
+      })
+    }
+
+    const publishLike = (user: string, count?: number): void => {
+      if (!remember(`like|${user}|${Math.floor(Date.now() / 2000)}`)) {
+        return
+      }
+      emit({
+        kind: 'like.received',
+        payload: { user, ...(count !== undefined && count > 0 ? { count } : {}) }
+      })
+    }
+
+    const publishGift = (
+      user: string,
+      giftName: string,
+      count: number,
+      value?: number,
+      giftId?: number
+    ): void => {
+      if (!remember(`gift|${user}|${giftName}|${count}|${Math.floor(Date.now() / 3000)}`)) {
+        return
+      }
+      emit({
+        kind: 'gift.received',
+        payload: {
+          user,
+          giftName,
+          count,
+          ...(value !== undefined ? { value } : {}),
+          ...(giftId !== undefined ? { giftId } : {})
+        }
+      })
+    }
+
+    // ===== 主通道：IM 消息流（protobuf） =====
+
+    const onImResponse = (response: Response): void => {
+      if (!response.url().includes('/webcast/im/fetch/')) {
+        return
+      }
+      void response
+        .body()
+        .then((body) => {
+          if (body.length < 100) {
+            return
+          }
+          for (const event of parseImBatch(body)) {
+            onImEvent(event)
+          }
+        })
+        .catch(() => undefined)
+    }
+
+    const onImEvent = (event: ImEvent): void => {
+      switch (event.type) {
+        case 'chat':
+          publishChat(event.user.nickname, event.content, event.user.level)
+          break
+        case 'enter':
+          // 普通进场与高等级进场合并为一条
+          publishEnter(event.user.nickname, event.user.level)
+          break
+        case 'like':
+          publishLike(event.user.nickname, event.count)
+          break
+        case 'gift': {
+          // giftId 字段号尚待礼物样本校准：图鉴校验通过才采用，否则走 DOM 兜底
+          const info = event.giftId !== undefined ? catalog.getById(event.giftId) : undefined
+          if (info) {
+            publishGift(event.user.nickname, info.name, event.count, info.value, info.id)
+          }
+          break
+        }
+      }
+    }
+
+    // ===== 兜底通道：DOM 注入采集 =====
+
     const onRaw = (raw: RawCapture): void => {
-      const now = Date.now()
       switch (raw.type) {
-        case 'chat': {
-          if (!remember(`chat|${raw.user}|${raw.content}|${Math.floor(now / 3000)}`)) {
-            return
-          }
-          publish({
-            kind: 'chat.message',
-            payload: {
-              user: raw.user,
-              content: raw.content ?? '',
-              ...(raw.level !== undefined ? { level: raw.level } : {})
-            }
-          })
+        case 'chat':
+          publishChat(raw.user, raw.content ?? '', raw.level)
           break
-        }
-        case 'enter': {
-          // 普通进场与高等级进场合并为一条；冷却聚合由自动化层负责
-          if (!remember(`enter|${raw.user}|${Math.floor(now / 2000)}`)) {
-            return
-          }
-          publish({
-            kind: 'viewer.joined',
-            payload: {
-              user: raw.user,
-              ...(raw.level !== undefined ? { level: raw.level } : {})
-            }
-          })
+        case 'enter':
+          publishEnter(raw.user, raw.level)
           break
-        }
-        case 'like': {
-          if (!remember(`like|${raw.user}|${Math.floor(now / 2000)}`)) {
-            return
-          }
-          publish({
-            kind: 'like.received',
-            payload: {
-              user: raw.user,
-              ...(raw.count !== undefined ? { count: raw.count } : {})
-            }
-          })
+        case 'like':
+          publishLike(raw.user, raw.count)
           break
-        }
         case 'gift': {
           const count = raw.count ?? 1
-          if (
-            !remember(`gift|${raw.user}|${raw.giftName ?? ''}|${count}|${Math.floor(now / 3000)}`)
-          ) {
-            return
-          }
           void resolveGift(catalog, {
             imageUrls: raw.imageUrls ?? [],
             name: raw.giftName
           }).then((resolved) => {
-            publish({
-              kind: 'gift.received',
-              payload: {
-                user: raw.user,
-                giftName: resolved.name ?? raw.giftName ?? '礼物',
-                count,
-                ...(resolved.value !== undefined ? { value: resolved.value } : {}),
-                ...(resolved.giftId !== undefined ? { giftId: resolved.giftId } : {})
-              }
-            })
+            publishGift(
+              raw.user,
+              resolved.name ?? raw.giftName ?? '礼物',
+              count,
+              resolved.value,
+              resolved.giftId
+            )
           })
           break
         }
@@ -193,8 +251,10 @@ export const hook: PlatformHookScript = {
       })
     await page.addInitScript(installDouyinCapture)
     await page.evaluate(installDouyinCapture).catch(() => undefined)
+    page.on('response', onImResponse)
 
     return () => {
+      page.off('response', onImResponse)
       page
         .evaluate(() => {
           const w = window as unknown as { __livebuddyStop?: () => void }
