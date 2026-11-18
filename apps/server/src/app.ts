@@ -5,7 +5,13 @@ import Fastify, { type FastifyInstance } from 'fastify'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { z, ZodError } from 'zod'
-import { AppError, createCore, sniffImageContentType, type Core } from '@livebuddy/core'
+import {
+  AppError,
+  createCore,
+  retargetInstancePromptTemplates,
+  sniffImageContentType,
+  type Core
+} from '@livebuddy/core'
 import {
   appSettingsSchema,
   platformConfigSchemas,
@@ -98,7 +104,10 @@ function registerRoutes(app: FastifyInstance): void {
 
   app.put('/api/settings', async (req) => {
     const settings = appSettingsSchema.parse(req.body)
+    const before = app.core.settings.load(app.core.env)
     app.core.settings.save(settings)
+    // 被删除的提示词模板：引用它的实例配置自动切回默认模板（变更即时同步运行时）
+    retargetInstancePromptTemplates(app.core.instances, before, settings)
     return settings
   })
 
@@ -182,6 +191,24 @@ function registerRoutes(app: FastifyInstance): void {
     await app.core.login.startLogin(id)
     reply.code(202)
     return { status: 'logging_in' }
+  })
+
+  app.post('/api/instances/:id/pause', async (req) => {
+    const { id } = req.params as { id: string }
+    return app.core.instances.setRunStatus(id, 'paused')
+  })
+
+  app.post('/api/instances/:id/resume', async (req) => {
+    const { id } = req.params as { id: string }
+    return app.core.instances.setRunStatus(id, 'running')
+  })
+
+  /** 当前实例的运行日志（实例设置页-日志标签） */
+  app.get('/api/instances/:id/logs', async (req) => {
+    const { id } = req.params as { id: string }
+    const { limit } = req.query as { limit?: string }
+    const parsed = limit ? Number.parseInt(limit, 10) : 50
+    return app.core.logs.recentByInstance(id, Number.isFinite(parsed) ? Math.min(parsed, 200) : 50)
   })
 
   // WebSocket：向前端实时推送统一事件（登录二维码/扫码结果、状态变化、直播间事件等）

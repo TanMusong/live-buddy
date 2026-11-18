@@ -74,7 +74,20 @@ export function isAiConfigured(settings: AppSettings): boolean {
   return Boolean(ai.enabled && ai.requestUrl.trim() && ai.token.trim() && ai.model.trim())
 }
 
-/** 兼容旧落盘配置：requestType 的 'custom' 已移除；maxContext（token 预算）已改为最大历史消息数 */
+/** 旧版内置模板 id（已被每类一条的「默认」模板取代） */
+const LEGACY_STOCK_TEMPLATE_IDS = new Set([
+  'welcome-warm',
+  'welcome-gentle',
+  'like-warm',
+  'like-humor',
+  'gift-warm',
+  'gift-hype',
+  'reply-friendly',
+  'reply-humor'
+])
+
+/** 兼容旧落盘配置：requestType 的 'custom' 已移除；maxContext（token 预算）已改为最大历史消息数；
+ *  旧版内置提示词模板收敛为每类一条「默认」（沿用首个旧模板的内容，用户自建模板保留） */
 export function normalizeAppSettings(raw: unknown): unknown {
   if (!raw || typeof raw !== 'object') {
     return raw
@@ -92,7 +105,39 @@ export function normalizeAppSettings(raw: unknown): unknown {
     aiValue.maxHistoryMessages = Math.min(200, Math.max(1, Math.round(aiValue.maxContext / 20)))
     delete aiValue.maxContext
   }
-  return { ...value, ai: aiValue }
+  return { ...value, ai: aiValue, prompts: normalizePrompts(value.prompts) }
+}
+
+function normalizePrompts(raw: unknown): unknown {
+  if (!raw || typeof raw !== 'object') {
+    return raw
+  }
+  const defaults = createDefaultAppSettings().prompts
+  const result: Record<string, unknown> = {}
+  for (const category of Object.keys(defaults) as PromptCategory[]) {
+    const list = (raw as Record<string, unknown>)[category]
+    if (!Array.isArray(list)) {
+      result[category] = defaults[category]
+      continue
+    }
+    const templates = list.filter(
+      (t): t is PromptTemplate =>
+        Boolean(t) && typeof t === 'object' && typeof (t as PromptTemplate).id === 'string'
+    )
+    const legacy = templates.filter((t) => LEGACY_STOCK_TEMPLATE_IDS.has(t.id))
+    const kept = templates.filter(
+      (t) => !LEGACY_STOCK_TEMPLATE_IDS.has(t.id) && !isBuiltinPromptTemplate(t.id)
+    )
+    const fallback = defaults[category][0]
+    const existingBuiltin = templates.find((t) => isBuiltinPromptTemplate(t.id))
+    const builtin: PromptTemplate = existingBuiltin ?? {
+      ...fallback,
+      // 旧内置模板可能被用户改过内容，沿用第一个旧模板的正文
+      prompt: legacy[0]?.prompt ?? fallback.prompt
+    }
+    result[category] = [builtin, ...kept]
+  }
+  return result
 }
 
 export function createDefaultAppSettings(env?: AppEnvLike): AppSettings {
@@ -116,52 +161,44 @@ export function createDefaultAppSettings(env?: AppEnvLike): AppSettings {
     prompts: {
       welcome: [
         {
-          id: 'welcome-warm',
-          label: '热情',
+          id: 'welcome-default',
+          label: '默认',
           prompt: `你是直播间的观众助手，代替主播欢迎进入直播间的观众。用热情活泼的语气欢迎，口语化，带上用户昵称，10-30字，可用emoji。观众信息（含等级）随消息提供：等级越高用越隆重的欢迎措辞，普通观众自然热情即可；不要提用户类型和消费。${usernameRules}${outputRules}`
-        },
-        {
-          id: 'welcome-gentle',
-          label: '温柔',
-          prompt: `你是直播间的观众助手，代替主播欢迎进入直播间的观众。用温柔亲切的语气欢迎，带上用户昵称，10-30字，可用emoji。观众信息（含等级）随消息提供：等级越高越表达特别的重视，普通观众温暖自然即可；不要提用户类型和消费。${usernameRules}${outputRules}`
         }
       ],
       like: [
         {
-          id: 'like-warm',
-          label: '热情',
+          id: 'like-default',
+          label: '默认',
           prompt: `你是直播间的观众助手，代替主播感谢用户点赞。用热情的语气，30字以内，口语化，可带动气氛。观众信息（含等级、点赞次数）随消息提供：可按情况区分热情程度。${usernameRules}${outputRules}`
-        },
-        {
-          id: 'like-humor',
-          label: '幽默',
-          prompt: `你是直播间的观众助手，代替主播感谢用户点赞。用幽默风趣的语气，30字以内，口语化。观众信息（含等级、点赞次数）随消息提供：可按情况区分热情程度。${usernameRules}${outputRules}`
         }
       ],
       giftThanks: [
         {
-          id: 'gift-warm',
-          label: '热情',
+          id: 'giftThanks-default',
+          label: '默认',
           prompt: `你是直播间的观众助手，代替主播感谢观众送的礼物。用热情真诚的语气，30-50字，可带emoji；不要提数量。礼物信息（名称、价值）随消息提供：价值越高感谢越隆重、可适度夸张，小额礼物轻松带过。礼物是观众送给主播的，不要代表主播发言，不要使用欢迎相关措辞，只表达感谢，不要表达收到。${usernameRules}${outputRules}`
-        },
-        {
-          id: 'gift-hype',
-          label: '气氛组',
-          prompt: `你是直播间的气氛组助手，代替主播感谢观众送的礼物。用热烈嗨皮的语气，30-50字，可带emoji；不要提数量。礼物信息（名称、价值）随消息提供：价值越高场面越热烈、可适度夸张，小额礼物轻松带过。礼物是观众送给主播的，不要代表主播发言，不要使用欢迎相关措辞，只表达感谢，不要表达收到。${usernameRules}${outputRules}`
         }
       ],
       reply: [
         {
-          id: 'reply-friendly',
-          label: '友好',
+          id: 'reply-default',
+          label: '默认',
           prompt: `你是直播间的观众助手，正在代替主播与弹幕观众聊天。50字以内，以@用户名开头回复，语气温和友善，结合上下文连贯回复。${usernameRules}${outputRules}`
-        },
-        {
-          id: 'reply-humor',
-          label: '幽默',
-          prompt: `你是直播间的观众助手，正在代替主播与弹幕观众聊天。50字以内，以@用户名开头回复，擅长接梗和幽默回应，轻松有趣，结合上下文连贯回复。${usernameRules}${outputRules}`
         }
       ]
     }
   }
+}
+
+/** 内置默认模板 id（每类一条，不允许删除；实例侧缺省引用它） */
+export const BUILTIN_PROMPT_TEMPLATE_IDS: Record<PromptCategory, string> = {
+  welcome: 'welcome-default',
+  like: 'like-default',
+  giftThanks: 'giftThanks-default',
+  reply: 'reply-default'
+}
+
+export function isBuiltinPromptTemplate(id: string): boolean {
+  return Object.values(BUILTIN_PROMPT_TEMPLATE_IDS).includes(id)
 }

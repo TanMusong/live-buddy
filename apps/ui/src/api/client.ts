@@ -55,6 +55,12 @@ export const api = {
     request<{ status: string }>(`/api/instances/${id}/login`, {
       method: 'POST'
     }),
+  pauseInstance: (id: string) =>
+    request<MonitorInstance>(`/api/instances/${id}/pause`, { method: 'POST' }),
+  resumeInstance: (id: string) =>
+    request<MonitorInstance>(`/api/instances/${id}/resume`, { method: 'POST' }),
+  listInstanceLogs: (id: string, limit = 50) =>
+    request<LogRecord[]>(`/api/instances/${id}/logs?limit=${limit}`),
   getInstanceConfig: (id: string) =>
     request<{ platform: string; config: PlatformConfig | null }>(`/api/instances/${id}/config`),
   updateInstanceConfig: (id: string, config: PlatformConfig) =>

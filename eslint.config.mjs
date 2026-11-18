@@ -22,7 +22,8 @@ export default tseslint.config(
     files: ['**/*.{ts,mts,tsx,vue}'],
     languageOptions: {
       globals: {
-        crypto: 'readonly'
+        crypto: 'readonly',
+        window: 'readonly'
       }
     },
     rules: {

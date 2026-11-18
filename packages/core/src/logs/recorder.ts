@@ -68,6 +68,26 @@ export class LogRecorder {
     })
   }
 
+  /** 单个实例的运行日志（实例设置页-日志标签） */
+  recentByInstance(instanceId: string, limit = 50): LogRecord[] {
+    const rows = this.db
+      .select()
+      .from(instanceLogs)
+      .where(eq(instanceLogs.instanceId, instanceId))
+      .orderBy(desc(instanceLogs.createdAt))
+      .limit(limit)
+      .all()
+    const instance = this.db.select().from(instances).where(eq(instances.id, instanceId)).get()
+    return rows.map((row) => ({
+      id: row.id,
+      instanceId: row.instanceId,
+      instanceName: instance?.name ?? '未知实例',
+      level: row.level,
+      message: row.message,
+      createdAt: row.createdAt
+    }))
+  }
+
   private recordEvent(event: LiveEvent): void {
     const entry = this.eventToLog(event)
     if (entry) {

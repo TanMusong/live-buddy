@@ -300,20 +300,41 @@ textarea.field {
   gap: 9px;
 }
 
-.eyebrow {
-  font-size: 10px;
-  color: #a397ff;
-  letter-spacing: 1.7px;
-  font-weight: 700;
-  margin-bottom: 7px;
-}
-
 /* ===== 页面头与按钮（设计稿） ===== */
 .page-head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   margin-bottom: 25px;
+}
+
+/* 实例设置页标题下的横向标签（配置 / 日志） */
+.instance-tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 18px;
+  border-bottom: 1px solid var(--lb-border-soft);
+}
+
+.instance-tab {
+  border: 0;
+  background: transparent;
+  color: var(--lb-muted);
+  font-size: 12px;
+  font-family: inherit;
+  padding: 8px 14px 10px;
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+}
+
+.instance-tab:hover {
+  color: var(--lb-text);
+}
+
+.instance-tab.active {
+  color: #c9c1ff;
+  border-bottom-color: var(--lb-accent);
 }
 
 .page-head h1 {

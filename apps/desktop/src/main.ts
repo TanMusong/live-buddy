@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, Tray, nativeImage } from 'electron'
+import { app, BrowserWindow, ipcMain, Menu, shell, Tray, nativeImage } from 'electron'
 import path from 'node:path'
 import { createCore, type Core } from '@livebuddy/core'
 import { buildApp } from '@livebuddy/server'
@@ -117,6 +117,12 @@ function createTray(): void {
 
 app.whenReady().then(async () => {
   await startBackend()
+  // 桌面端链接一律用系统默认浏览器打开（如直播间地址）
+  ipcMain.handle('shell:openExternal', (_event, url: string) => {
+    if (typeof url === 'string' && /^https?:\/\//i.test(url)) {
+      return shell.openExternal(url)
+    }
+  })
   createTray()
   await createWindow()
 

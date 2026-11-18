@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
 import type { MonitorInstance } from '@livebuddy/shared'
+import { api } from '@/api/client'
 import { useAppStore } from '@/stores/app'
 import { useLoginStore } from '@/stores/login'
 import LoginQrDialog from '@/components/LoginQrDialog.vue'
@@ -24,8 +25,13 @@ onMounted(() => {
 })
 
 const totalCount = computed(() => store.instances.length)
-const runningCount = computed(() => store.instances.filter((i) => i.runStatus === 'running').length)
-const pausedCount = computed(() => store.instances.filter((i) => i.runStatus === 'paused').length)
+/** 概览口径（语义对齐）：执行中 = 运行且直播中；待机 = 运行且未开播 */
+const executingCount = computed(
+  () => store.instances.filter((i) => i.runStatus === 'running' && i.liveStatus === 'live').length
+)
+const standbyCount = computed(
+  () => store.instances.filter((i) => i.runStatus === 'running' && i.liveStatus !== 'live').length
+)
 
 const filteredInstances = computed(() => {
   const keyword = search.value.trim().toLowerCase()
@@ -33,7 +39,12 @@ const filteredInstances = computed(() => {
     if (statusTab.value === 'running' && instance.runStatus !== 'running') {
       return false
     }
-    if (statusTab.value === 'paused' && instance.runStatus !== 'paused') {
+    // 暂停与已停止语义一致，同属「已暂停」筛选
+    if (
+      statusTab.value === 'paused' &&
+      instance.runStatus !== 'paused' &&
+      instance.runStatus !== 'stopped'
+    ) {
       return false
     }
     if (platformFilter.value && instance.platform !== platformFilter.value) {
@@ -63,7 +74,9 @@ function statusOf(instance: MonitorInstance): StatusView {
       return { label: '未登录', dot: 'gray-dot', desc: '待扫码登录' }
     case 'logging_in':
       return { label: '未登录', dot: 'blue-dot', desc: '扫码登录中' }
+    // 暂停与已停止语义一致，显示相同
     case 'paused':
+    case 'stopped':
       return {
         label: '暂停',
         dot: 'amber-dot',
@@ -72,13 +85,38 @@ function statusOf(instance: MonitorInstance): StatusView {
     case 'running':
       return instance.liveStatus === 'live'
         ? { label: '运行且直播中', dot: 'green-dot', desc: '已连接' }
-        : { label: '运行且未开播', dot: 'amber-dot', desc: '等待开播' }
+        : { label: '待机', dot: 'amber-dot', desc: '等待开播' }
     case 'login_expired':
       return { label: '登录失效', dot: 'red-dot', desc: '需重新登录' }
     case 'error':
       return { label: '错误', dot: 'red-dot', desc: '需要处理' }
     default:
       return { label: '已停止', dot: 'gray-dot', desc: '' }
+  }
+}
+
+/** 列表项唯一按钮：按运行状态给出登录 / 登录中（禁用） / 暂停 / 恢复 */
+interface StateAction {
+  label: string
+  kind: 'login' | 'pause' | 'resume' | 'none'
+  disabled: boolean
+}
+
+function stateAction(runStatus: string): StateAction {
+  switch (runStatus) {
+    case 'created':
+    case 'login_expired':
+      return { label: '登录', kind: 'login', disabled: false }
+    case 'logging_in':
+      return { label: '登录中', kind: 'none', disabled: true }
+    case 'running':
+      return { label: '暂停', kind: 'pause', disabled: false }
+    case 'paused':
+    case 'error':
+    case 'stopped':
+      return { label: '恢复', kind: 'resume', disabled: false }
+    default:
+      return { label: '登录', kind: 'login', disabled: false }
   }
 }
 
@@ -102,14 +140,19 @@ function avatarUrl(instanceId: string): string {
   return `/api/instances/${instanceId}/avatar`
 }
 
-function canLogin(runStatus: string): boolean {
-  // logging_in 也允许点击：重新唤起二维码弹窗（重发新码）
-  return (
-    runStatus === 'created' ||
-    runStatus === 'logging_in' ||
-    runStatus === 'login_expired' ||
-    runStatus === 'error'
-  )
+/** 直播间地址显示为 #房间号（live.douyin.com/ 后接的数字） */
+function roomLabel(roomUrl: string): string {
+  const matched = roomUrl.match(/live\.douyin\.com\/(\d+)/)
+  return matched ? `#${matched[1]}` : roomUrl
+}
+
+/** 打开直播间：桌面端用系统浏览器，Web 端新标签页 */
+function openRoom(roomUrl: string): void {
+  if (window.livebuddy?.openExternal) {
+    void window.livebuddy.openExternal(roomUrl)
+    return
+  }
+  window.open(roomUrl, '_blank', 'noopener')
 }
 
 function formatTime(iso: string): string {
@@ -142,21 +185,25 @@ function retryLogin(): void {
   }
 }
 
-async function removeInstance(id: string, name: string): Promise<void> {
-  try {
-    await ElMessageBox.confirm(
-      `确认删除实例「${name}」？其浏览器 Profile 会一并关闭。`,
-      '删除实例',
-      {
-        type: 'warning'
-      }
-    )
-  } catch {
-    return
+function onStateAction(instance: MonitorInstance): void {
+  const action = stateAction(instance.runStatus)
+  if (action.kind === 'login') {
+    void openLogin(instance.id)
+  } else if (action.kind === 'pause') {
+    void changeRunState(instance.id, 'pause')
+  } else if (action.kind === 'resume') {
+    void changeRunState(instance.id, 'resume')
   }
+}
+
+async function changeRunState(id: string, op: 'pause' | 'resume'): Promise<void> {
   try {
-    await store.removeInstance(id)
-    ElMessage.success('实例已删除')
+    if (op === 'pause') {
+      await api.pauseInstance(id)
+    } else {
+      await api.resumeInstance(id)
+    }
+    await store.refresh()
   } catch (e) {
     ElMessage.error(e instanceof Error ? e.message : String(e))
   }
@@ -183,9 +230,7 @@ async function removeInstance(id: string, name: string): Promise<void> {
         </div>
         <div>
           <div class="metric-label">实例总数</div>
-          <div class="metric-value">
-            {{ String(totalCount).padStart(2, '0') }} <span class="metric-note">个实例</span>
-          </div>
+          <div class="metric-value">{{ totalCount }} <span class="metric-note">个实例</span></div>
         </div>
       </div>
       <div class="metric">
@@ -193,10 +238,10 @@ async function removeInstance(id: string, name: string): Promise<void> {
           <i class="fa-solid fa-circle-check"></i>
         </div>
         <div>
-          <div class="metric-label">运行中</div>
+          <div class="metric-label">执行中</div>
           <div class="metric-value">
-            {{ String(runningCount).padStart(2, '0') }}
-            <span class="metric-note">正常运行</span>
+            {{ executingCount }}
+            <span class="metric-note">正常执行</span>
           </div>
         </div>
       </div>
@@ -205,10 +250,10 @@ async function removeInstance(id: string, name: string): Promise<void> {
           <i class="fa-solid fa-circle-pause"></i>
         </div>
         <div>
-          <div class="metric-label">已暂停</div>
+          <div class="metric-label">待机</div>
           <div class="metric-value">
-            {{ String(pausedCount).padStart(2, '0') }}
-            <span class="metric-note">等待恢复</span>
+            {{ standbyCount }}
+            <span class="metric-note">等待开播</span>
           </div>
         </div>
       </div>
@@ -218,7 +263,6 @@ async function removeInstance(id: string, name: string): Promise<void> {
       <div class="section-title">
         我的实例 <span class="section-count">{{ filteredInstances.length }}</span>
       </div>
-      <div class="section-meta">状态自动更新</div>
     </div>
 
     <div class="toolbar">
@@ -272,7 +316,12 @@ async function removeInstance(id: string, name: string): Promise<void> {
     </div>
 
     <div class="instance-list">
-      <article v-for="instance in filteredInstances" :key="instance.id" class="instance">
+      <article
+        v-for="instance in filteredInstances"
+        :key="instance.id"
+        class="instance"
+        @click="openConfig(instance)"
+      >
         <div class="instance-main">
           <div class="platform-icon">
             <img class="platform-img" :src="platformIconUrl(instance.platform)" alt="平台图标" />
@@ -290,7 +339,10 @@ async function removeInstance(id: string, name: string): Promise<void> {
             <div class="instance-name">{{ instance.name }}</div>
             <div class="instance-sub">
               <img class="platform-mini" :src="platformMiniUrl(instance.platform)" alt="" />
-              {{ store.platformName(instance.platform) }} · {{ instance.roomUrl }}
+              {{ store.platformName(instance.platform) }} ·
+              <a class="room-link" @click.stop="openRoom(instance.roomUrl)">
+                {{ roomLabel(instance.roomUrl) }}
+              </a>
             </div>
           </div>
         </div>
@@ -310,15 +362,11 @@ async function removeInstance(id: string, name: string): Promise<void> {
 
         <div class="instance-actions">
           <button
-            v-if="canLogin(instance.runStatus)"
             class="lb-action primary"
-            @click="openLogin(instance.id)"
+            :disabled="stateAction(instance.runStatus).disabled"
+            @click.stop="onStateAction(instance)"
           >
-            登录
-          </button>
-          <button class="lb-action" @click="openConfig(instance)">配置</button>
-          <button class="lb-action" @click="removeInstance(instance.id, instance.name)">
-            删除
+            {{ stateAction(instance.runStatus).label }}
           </button>
         </div>
       </article>
@@ -327,7 +375,6 @@ async function removeInstance(id: string, name: string): Promise<void> {
     <section class="panel">
       <div class="panel-head">
         <div class="panel-title">最近运行日志</div>
-        <div class="section-meta">状态自动更新</div>
       </div>
       <div v-if="store.logs.length === 0" class="log-empty">暂无日志</div>
       <div v-for="log in store.logs" :key="log.id" class="log-row">
@@ -634,6 +681,7 @@ async function removeInstance(id: string, name: string): Promise<void> {
   grid-template-columns: minmax(230px, 1.45fr) minmax(150px, 0.8fr) minmax(150px, 0.85fr) auto;
   align-items: center;
   gap: 14px;
+  cursor: pointer;
   transition:
     border-color 0.15s,
     background 0.15s;
@@ -708,6 +756,17 @@ async function removeInstance(id: string, name: string): Promise<void> {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* 直播间地址：可点击，新窗口/系统浏览器打开 */
+.room-link {
+  color: #a99fff;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.room-link:hover {
+  text-decoration: underline;
 }
 
 .status-col {

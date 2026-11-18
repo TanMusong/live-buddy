@@ -53,7 +53,6 @@ async function submit(): Promise<void> {
   <div>
     <div class="page-head">
       <div>
-        <div class="eyebrow">NEW INSTANCE</div>
         <h1>创建实例</h1>
         <p class="subtitle">创建一个新的直播间监控实例，创建后为未登录状态。</p>
       </div>

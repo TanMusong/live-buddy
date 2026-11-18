@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
-import type { AppSettings, MonitorInstance, PromptTemplate } from '@livebuddy/shared'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import type { AppSettings, LogRecord, MonitorInstance, PromptTemplate } from '@livebuddy/shared'
 import {
   createDefaultDouyinConfig,
   douyinConfigSchema,
@@ -11,14 +11,17 @@ import {
 } from '@livebuddy/shared'
 import { api } from '@/api/client'
 import { useAppStore } from '@/stores/app'
+import { useLoginStore } from '@/stores/login'
+import LoginQrDialog from '@/components/LoginQrDialog.vue'
 import MessageGroupFields from '@/components/config/MessageGroupFields.vue'
 import TemplateListEditor from '@/components/config/TemplateListEditor.vue'
 
-type SectionId = 'basic' | 'welcome' | 'like' | 'giftThanks' | 'rotation' | 'dialogue'
+type SectionId = 'basic' | 'welcome' | 'like' | 'giftThanks' | 'rotation' | 'dialogue' | 'manage'
 
 const route = useRoute()
 const router = useRouter()
 const store = useAppStore()
+const loginStore = useLoginStore()
 
 const instance = ref<MonitorInstance | null>(null)
 const config = ref<DouyinPlatformConfig | null>(null)
@@ -26,6 +29,10 @@ const settings = ref<AppSettings | null>(null)
 const baseline = ref('')
 const active = ref<SectionId>('basic')
 const saving = ref(false)
+/** 标题下横向标签：配置（自动化设置）/ 日志 */
+const tab = ref<'config' | 'logs'>('config')
+const logs = ref<LogRecord[]>([])
+const loginVisible = ref(false)
 
 const sections = [
   {
@@ -41,12 +48,26 @@ const sections = [
       { id: 'rotation' as const, label: '轮播消息', icon: 'fa-solid fa-rotate' },
       { id: 'dialogue' as const, label: '对话', icon: 'fa-solid fa-comment-dots' }
     ]
+  },
+  {
+    group: '管理',
+    items: [{ id: 'manage' as const, label: '操作', icon: 'fa-solid fa-screwdriver-wrench' }]
   }
 ]
 
 const aiConfigured = computed(() => (settings.value ? isAiConfigured(settings.value) : false))
 const dirty = computed(() =>
   config.value ? JSON.stringify(config.value) !== baseline.value : false
+)
+
+const runStatus = computed(() => instance.value?.runStatus ?? 'created')
+const canLogin = computed(
+  () => runStatus.value === 'created' || runStatus.value === 'login_expired'
+)
+const isLoggingIn = computed(() => runStatus.value === 'logging_in')
+const canPause = computed(() => runStatus.value === 'running')
+const canResume = computed(
+  () => runStatus.value === 'paused' || runStatus.value === 'error' || runStatus.value === 'stopped'
 )
 
 const promptTemplates = computed<PromptTemplate[]>(() => {
@@ -92,6 +113,17 @@ async function load(): Promise<void> {
   }
 }
 
+async function loadLogs(): Promise<void> {
+  if (!instance.value) {
+    return
+  }
+  try {
+    logs.value = await api.listInstanceLogs(instance.value.id)
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : String(e))
+  }
+}
+
 /** 兼容旧配置（personality/prompt 字段已被 promptTemplateId 取代） */
 function normalizeConfig(raw: DouyinPlatformConfig | null): DouyinPlatformConfig {
   const defaults = createDefaultDouyinConfig()
@@ -110,24 +142,69 @@ function normalizeConfig(raw: DouyinPlatformConfig | null): DouyinPlatformConfig
   return parsed.success ? parsed.data : defaults
 }
 
-async function save(): Promise<void> {
+async function save(): Promise<boolean> {
   if (!instance.value || !config.value) {
-    return
+    return false
   }
   const parsed = douyinConfigSchema.safeParse(config.value)
   if (!parsed.success) {
     ElMessage.error(parsed.error.issues[0]?.message ?? '配置校验失败')
-    return
+    return false
   }
   saving.value = true
   try {
     await api.updateInstanceConfig(instance.value.id, parsed.data)
     baseline.value = JSON.stringify(config.value)
     ElMessage.success('配置已保存')
+    return true
   } catch (e) {
     ElMessage.error(e instanceof Error ? e.message : String(e))
+    return false
   } finally {
     saving.value = false
+  }
+}
+
+/** 有未保存更改时提示保存 / 不保存 / 取消；返回是否继续切换 */
+async function confirmLeave(): Promise<boolean> {
+  if (!dirty.value) {
+    return true
+  }
+  let action: 'save' | 'skip' | 'abort'
+  try {
+    await ElMessageBox.confirm('有未保存的配置，是否保存？', '未保存的更改', {
+      distinguishCancelAndClose: true,
+      confirmButtonText: '保存',
+      cancelButtonText: '不保存',
+      type: 'warning'
+    })
+    action = 'save'
+  } catch (e) {
+    action = e === 'cancel' ? 'skip' : 'abort'
+  }
+  if (action === 'abort') {
+    return false
+  }
+  return action === 'skip' ? true : save()
+}
+
+async function switchSection(id: SectionId): Promise<void> {
+  if (id === active.value || !(await confirmLeave())) {
+    return
+  }
+  active.value = id
+}
+
+async function switchTab(next: 'config' | 'logs'): Promise<void> {
+  if (next === tab.value) {
+    return
+  }
+  if (!(await confirmLeave())) {
+    return
+  }
+  tab.value = next
+  if (next === 'logs') {
+    await loadLogs()
   }
 }
 
@@ -135,19 +212,106 @@ async function discard(): Promise<void> {
   await load()
   ElMessage.info('已放弃未保存的更改')
 }
+
+function formatTime(iso: string): string {
+  return new Date(iso).toLocaleTimeString('zh-CN', { hour12: false })
+}
+
+async function openLogin(): Promise<void> {
+  if (!instance.value) {
+    return
+  }
+  const id = instance.value.id
+  loginStore.openFor(id)
+  loginVisible.value = true
+  try {
+    await store.startLogin(id)
+  } catch (e) {
+    loginStore.status = 'failed'
+    loginStore.message = e instanceof Error ? e.message : String(e)
+  }
+}
+
+async function pauseInstance(): Promise<void> {
+  if (!instance.value) {
+    return
+  }
+  try {
+    await api.pauseInstance(instance.value.id)
+    await store.refresh()
+    instance.value = store.instances.find((i) => i.id === route.params.id) ?? instance.value
+    ElMessage.success('已暂停')
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : String(e))
+  }
+}
+
+async function resumeInstance(): Promise<void> {
+  if (!instance.value) {
+    return
+  }
+  try {
+    await api.resumeInstance(instance.value.id)
+    await store.refresh()
+    instance.value = store.instances.find((i) => i.id === route.params.id) ?? instance.value
+    ElMessage.success('已恢复运行')
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : String(e))
+  }
+}
+
+/** 登录成功后只刷新实例状态，避免覆盖未保存的配置编辑 */
+async function onLoginSucceeded(): Promise<void> {
+  await store.refresh()
+  instance.value = store.instances.find((i) => i.id === route.params.id) ?? instance.value
+}
+
+async function removeInstance(): Promise<void> {
+  if (!instance.value) {
+    return
+  }
+  try {
+    await ElMessageBox.confirm(
+      `确认删除实例「${instance.value.name}」？其浏览器 Profile 会一并关闭。`,
+      '删除实例',
+      { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' }
+    )
+  } catch {
+    return
+  }
+  try {
+    await store.removeInstance(instance.value.id)
+    ElMessage.success('实例已删除')
+    void router.push('/')
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : String(e))
+  }
+}
 </script>
 
 <template>
   <div v-if="instance && config">
     <div class="page-head">
       <div>
-        <div class="eyebrow">INSTANCE</div>
         <h1>{{ instance.name }}</h1>
         <p class="subtitle">{{ store.platformName(instance.platform) }} · {{ instance.roomUrl }}</p>
       </div>
     </div>
 
-    <div class="settings-layout">
+    <div class="instance-tabs">
+      <button
+        class="instance-tab"
+        :class="{ active: tab === 'config' }"
+        @click="switchTab('config')"
+      >
+        配置
+      </button>
+      <button class="instance-tab" :class="{ active: tab === 'logs' }" @click="switchTab('logs')">
+        日志
+      </button>
+    </div>
+
+    <div v-if="tab === 'config'" class="settings-layout">
       <aside class="settings-nav">
         <template v-for="(group, gi) in sections" :key="group.group">
           <div v-if="gi > 0" class="nav-divider"></div>
@@ -157,7 +321,7 @@ async function discard(): Promise<void> {
             :key="item.id"
             class="snav"
             :class="{ active: active === item.id }"
-            @click="active = item.id"
+            @click="switchSection(item.id)"
           >
             <i :class="item.icon"></i>
             {{ item.label }}
@@ -411,10 +575,55 @@ async function discard(): Promise<void> {
             </div>
           </div>
         </template>
+        <template v-else-if="active === 'manage'">
+          <div class="settings-card">
+            <div class="card-head">
+              <div>
+                <h3>操作</h3>
+                <p>管理当前实例的运行</p>
+              </div>
+            </div>
+            <div class="card-body">
+              <div class="setting-row">
+                <div class="setting-copy">
+                  <div class="setting-title">运行操作</div>
+                  <div class="setting-desc">按实例当前状态显示可用操作</div>
+                </div>
+                <div class="control">
+                  <button v-if="canLogin" class="lb-btn lb-btn-primary" @click="openLogin">
+                    登录
+                  </button>
+                  <button v-else-if="isLoggingIn" class="lb-btn" disabled>登录中</button>
+                  <button v-if="canPause" class="lb-btn" @click="pauseInstance">暂停</button>
+                  <button v-if="canResume" class="lb-btn" @click="resumeInstance">恢复</button>
+                  <button class="lb-btn" @click="removeInstance">删除</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </template>
       </section>
     </div>
 
-    <div class="sticky-save">
+    <div v-if="tab === 'logs'" class="settings-card">
+      <div v-if="logs.length === 0" class="card-body">
+        <div class="setting-row">
+          <div class="setting-copy">
+            <div class="setting-desc">暂无日志</div>
+          </div>
+        </div>
+      </div>
+      <div v-else class="card-body">
+        <div v-for="log in logs" :key="log.id" class="setting-row">
+          <div class="setting-copy">
+            <div class="setting-title">{{ log.message }}</div>
+            <div class="setting-desc">{{ formatTime(log.createdAt) }} · {{ log.level }}</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="tab === 'config'" class="sticky-save">
       <div class="save-state" :class="{ saved: !dirty }">
         <i></i>
         {{ dirty ? '有未保存的更改' : '所有更改已保存' }}
@@ -426,6 +635,8 @@ async function discard(): Promise<void> {
         </button>
       </div>
     </div>
+
+    <LoginQrDialog v-model="loginVisible" @succeeded="onLoginSucceeded" />
   </div>
   <el-skeleton v-else :rows="6" animated />
 </template>

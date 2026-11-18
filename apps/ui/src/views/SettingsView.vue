@@ -4,6 +4,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   PROMPT_CATEGORY_LABELS,
   createDefaultAppSettings,
+  isBuiltinPromptTemplate,
   type AppSettings,
   type PromptCategory
 } from '@livebuddy/shared'
@@ -77,20 +78,50 @@ async function load(): Promise<void> {
   }
 }
 
-async function save(): Promise<void> {
+async function save(): Promise<boolean> {
   if (!settings.value) {
-    return
+    return false
   }
   saving.value = true
   try {
     settings.value = await api.updateSettings(settings.value)
     baseline.value = JSON.stringify(settings.value)
     ElMessage.success('设置已保存')
+    return true
   } catch (e) {
     ElMessage.error(e instanceof Error ? e.message : String(e))
+    return false
   } finally {
     saving.value = false
   }
+}
+
+/** 切换标签：有未保存更改时提示保存 / 不保存 / 取消 */
+async function switchSection(id: SectionId): Promise<void> {
+  if (id === active.value) {
+    return
+  }
+  if (dirty.value) {
+    let action: 'save' | 'skip' | 'abort'
+    try {
+      await ElMessageBox.confirm('有未保存的配置，是否保存？', '未保存的更改', {
+        distinguishCancelAndClose: true,
+        confirmButtonText: '保存',
+        cancelButtonText: '不保存',
+        type: 'warning'
+      })
+      action = 'save'
+    } catch (e) {
+      action = e === 'cancel' ? 'skip' : 'abort'
+    }
+    if (action === 'abort') {
+      return
+    }
+    if (action === 'save' && !(await save())) {
+      return
+    }
+  }
+  active.value = id
 }
 
 async function discard(): Promise<void> {
@@ -120,11 +151,24 @@ function addTemplate(): void {
   })
 }
 
-function removeTemplate(index: number): void {
+async function removeTemplate(index: number): Promise<void> {
   if (!settings.value || !isPromptSection.value) {
     return
   }
   const category = active.value as PromptCategory
+  const template = settings.value.prompts[category][index]
+  if (!template || isBuiltinPromptTemplate(template.id)) {
+    return
+  }
+  try {
+    await ElMessageBox.confirm(
+      '如果当前模板正在使用，相关实例将自动切换为默认模板。确认删除？',
+      '删除模板',
+      { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' }
+    )
+  } catch {
+    return
+  }
   settings.value.prompts[category] = settings.value.prompts[category].filter((_, i) => i !== index)
 }
 </script>
@@ -133,7 +177,6 @@ function removeTemplate(index: number): void {
   <div v-if="settings">
     <div class="page-head">
       <div>
-        <div class="eyebrow">PREFERENCES &amp; CONFIGURATION</div>
         <h1>设置</h1>
         <p class="subtitle">管理 LiveBuddy 的 AI 服务与提示词模板。</p>
       </div>
@@ -156,7 +199,7 @@ function removeTemplate(index: number): void {
             :key="item.id"
             class="snav"
             :class="{ active: active === item.id }"
-            @click="active = item.id"
+            @click="switchSection(item.id)"
           >
             <i :class="item.icon"></i>
             {{ item.label }}
@@ -276,7 +319,13 @@ function removeTemplate(index: number): void {
                   ></textarea>
                 </div>
                 <div class="control">
-                  <button class="lb-btn" @click="removeTemplate(index)">删除</button>
+                  <button
+                    v-if="!isBuiltinPromptTemplate(tpl.id)"
+                    class="lb-btn"
+                    @click="removeTemplate(index)"
+                  >
+                    删除
+                  </button>
                 </div>
               </div>
               <div

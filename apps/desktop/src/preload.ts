@@ -1,4 +1,4 @@
-import { contextBridge } from 'electron'
+import { contextBridge, ipcRenderer } from 'electron'
 
 /**
  * 渲染进程预加载：只暴露最小、白名单化的 API。
@@ -9,5 +9,7 @@ contextBridge.exposeInMainWorld('livebuddy', {
   versions: {
     electron: process.versions.electron,
     node: process.versions.node
-  }
+  },
+  /** 在系统默认浏览器中打开链接 */
+  openExternal: (url: string) => ipcRenderer.invoke('shell:openExternal', url)
 })

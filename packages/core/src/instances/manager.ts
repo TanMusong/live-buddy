@@ -31,12 +31,13 @@ const RUN_STATUS_TRANSITIONS: Record<InstanceRunStatus, InstanceRunStatus[]> = {
   logging_in: ['running', 'created', 'stopped'],
   // 运行中：可暂停；刷新时检测到登录失效；出错；停止
   running: ['paused', 'login_expired', 'error', 'stopped'],
-  // 暂停：恢复运行；同样可能检测到登录失效
+  // 暂停/停止（用户语义上一致，显示与恢复逻辑相同）：恢复运行；同样可能检测到登录失效
   paused: ['running', 'login_expired', 'error', 'stopped'],
   // 登录失效：自动刷新已暂停，只能重新登录或停止
   login_expired: ['logging_in', 'stopped'],
   error: ['logging_in', 'running', 'stopped'],
-  stopped: []
+  // 与暂停同语义：允许恢复到运行
+  stopped: ['running', 'login_expired', 'error']
 }
 
 /**
