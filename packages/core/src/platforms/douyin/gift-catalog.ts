@@ -27,7 +27,8 @@ export function normalizeImageKey(urlOrUri: string): string {
 
 export class GiftCatalog {
   private readonly byImageKey = new Map<string, GiftInfo[]>()
-  private readonly byName = new Map<string, GiftInfo>()
+  /** 同名可能多条（换皮/场景版），保留全部候选 */
+  private readonly byName = new Map<string, GiftInfo[]>()
 
   get size(): number {
     return this.byName.size
@@ -74,26 +75,60 @@ export class GiftCatalog {
   }
 
   /**
-   * 解析礼物：优先按图片标识匹配图鉴，其次按名称；
-   * 图片命中多条时优先取名称一致者，否则取第一条。
+   * 解析礼物：**图片优先、名称消歧、歧义不填价值**。
+   *
+   * 数据事实（实测 gift/list）：存在同名不同价（换皮/场景版）、同图不同价（连击特效包）、
+   * 同名同图不同价（活动场景版，仅 gift_scene 可区分）等多类歧义；定制礼物（for_custom）
+   * 的实际价格也可能偏离图鉴价。因此：
+   * - 图片命中的候选中若有名称一致者 → 取该条（换皮条目自带图与价，通常正确）；
+   * - 图片仅命中一条 → 取该条；
+   * - 图片命中多条且无法用名称消歧 → 不返回 value/giftId（避免错价）；
+   * - 无图片命中 → 按名称查：唯一或同价时采用，多价歧义时不填 value。
    */
   resolve(input: { imageUrls?: string[]; name?: string }): GiftResolution {
     const candidates: GiftInfo[] = []
+    const seen = new Set<number>()
     for (const url of input.imageUrls ?? []) {
       const key = normalizeImageKey(url)
-      const found = this.byImageKey.get(key)
-      if (found) {
-        candidates.push(...found)
+      for (const info of this.byImageKey.get(key) ?? []) {
+        if (!seen.has(info.id)) {
+          seen.add(info.id)
+          candidates.push(info)
+        }
       }
     }
-    const named = input.name ? this.byName.get(input.name) : undefined
-    if (named) {
-      const matched = candidates.find((c) => c.id === named.id) ?? named
-      return { giftId: matched.id, name: matched.name, value: matched.value }
+
+    if (candidates.length === 1) {
+      const only = candidates[0]
+      return { giftId: only.id, name: input.name ?? only.name, value: only.value }
     }
-    const first = candidates[0]
-    if (first) {
-      return { giftId: first.id, name: first.name, value: first.value }
+    if (candidates.length > 1) {
+      // 名称仅在唯一命中时用于消歧（同名多条时名称本身即歧义源）
+      const named = input.name ? candidates.filter((c) => c.name === input.name) : []
+      if (named.length === 1) {
+        return { giftId: named[0].id, name: named[0].name, value: named[0].value }
+      }
+      // 多候选同价（如同图同价的重复条目）→ 价可信
+      const prices = new Set(candidates.map((c) => c.value))
+      if (prices.size === 1) {
+        const first = candidates[0]
+        return { giftId: first.id, name: input.name ?? first.name, value: first.value }
+      }
+      // 图片歧义且无法消歧：只保留展示名，不猜价格
+      return input.name ? { name: input.name } : {}
+    }
+
+    // 无图片命中：按名称查（唯一或同价才采用）
+    const named = input.name ? (this.byName.get(input.name) ?? []) : []
+    if (named.length === 1) {
+      return { giftId: named[0].id, name: named[0].name, value: named[0].value }
+    }
+    if (named.length > 1) {
+      const prices = new Set(named.map((g) => g.value))
+      if (prices.size === 1) {
+        return { giftId: named[0].id, name: named[0].name, value: named[0].value }
+      }
+      return { name: input.name }
     }
     return input.name ? { name: input.name } : {}
   }
@@ -117,9 +152,11 @@ export class GiftCatalog {
       value: typeof gift.diamond_count === 'number' ? gift.diamond_count : 0,
       imageUri: gift.image?.uri ?? null
     }
-    if (!this.byName.has(name)) {
-      this.byName.set(name, info)
+    const named = this.byName.get(name) ?? []
+    if (!named.some((g) => g.id === info.id)) {
+      named.push(info)
     }
+    this.byName.set(name, named)
     const keys = new Set<string>()
     if (info.imageUri) {
       keys.add(normalizeImageKey(info.imageUri))
