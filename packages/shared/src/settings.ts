@@ -26,20 +26,20 @@ export const promptTemplatesSchema = z.object({
 export type PromptTemplates = z.infer<typeof promptTemplatesSchema>
 
 /** AI 请求类型（接口协议） */
-export const aiRequestTypeSchema = z.enum(['openai', 'anthropic', 'custom'])
+export const aiRequestTypeSchema = z.enum(['openai', 'anthropic'])
 export type AiRequestType = z.infer<typeof aiRequestTypeSchema>
 
 export const aiSettingsSchema = z.object({
   /** AI 总开关 */
   enabled: z.boolean(),
-  /** AI request url */
+  /** 接口基地址（Base URL） */
   requestUrl: z.string(),
-  /** AI request type（接口协议） */
+  /** 接口协议类型 */
   requestType: aiRequestTypeSchema,
-  /** 访问令牌 */
+  /** API Key */
   token: z.string(),
-  /** 上下文长度（maxContext） */
-  maxContext: z.number().int().min(0),
+  /** 最大历史消息数（不含系统提示，更旧的会被丢弃） */
+  maxHistoryMessages: z.number().int().min(1).max(200),
   /** 模型 */
   model: z.string()
 })
@@ -74,6 +74,27 @@ export function isAiConfigured(settings: AppSettings): boolean {
   return Boolean(ai.enabled && ai.requestUrl.trim() && ai.token.trim() && ai.model.trim())
 }
 
+/** 兼容旧落盘配置：requestType 的 'custom' 已移除；maxContext（token 预算）已改为最大历史消息数 */
+export function normalizeAppSettings(raw: unknown): unknown {
+  if (!raw || typeof raw !== 'object') {
+    return raw
+  }
+  const value = raw as Record<string, unknown>
+  const ai = value.ai
+  if (!ai || typeof ai !== 'object') {
+    return raw
+  }
+  const aiValue = { ...(ai as Record<string, unknown>) }
+  if (aiValue.requestType === 'custom') {
+    aiValue.requestType = 'openai'
+  }
+  if (typeof aiValue.maxContext === 'number' && aiValue.maxHistoryMessages === undefined) {
+    aiValue.maxHistoryMessages = Math.min(200, Math.max(1, Math.round(aiValue.maxContext / 20)))
+    delete aiValue.maxContext
+  }
+  return { ...value, ai: aiValue }
+}
+
 export function createDefaultAppSettings(env?: AppEnvLike): AppSettings {
   const requestType = aiRequestTypeSchema.safeParse(env?.LB_AI_PROVIDER ?? 'openai')
   // 提示词设计（用户规范）：模板只承载「语气」，实例仅选择语气；
@@ -87,9 +108,9 @@ export function createDefaultAppSettings(env?: AppEnvLike): AppSettings {
     ai: {
       enabled: false,
       requestUrl: env?.LB_AI_BASE_URL ?? '',
-      requestType: requestType.success ? requestType.data : 'custom',
+      requestType: requestType.success ? requestType.data : 'openai',
       token: env?.LB_AI_API_KEY ?? '',
-      maxContext: 4096,
+      maxHistoryMessages: 20,
       model: env?.LB_AI_MODEL ?? ''
     },
     prompts: {

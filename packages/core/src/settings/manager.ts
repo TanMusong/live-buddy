@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm'
 import {
   appSettingsSchema,
   createDefaultAppSettings,
+  normalizeAppSettings,
   type AppEnvLike,
   type AppSettings
 } from '@livebuddy/shared'
@@ -26,7 +27,7 @@ export class SettingsManager {
     const row = this.db.select().from(appSettings).where(eq(appSettings.id, SINGLETON_ID)).get()
     if (row) {
       try {
-        const parsed = appSettingsSchema.safeParse(JSON.parse(row.value))
+        const parsed = appSettingsSchema.safeParse(normalizeAppSettings(JSON.parse(row.value)))
         if (parsed.success) {
           return parsed.data
         }

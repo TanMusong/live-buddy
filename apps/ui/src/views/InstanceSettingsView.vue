@@ -168,12 +168,6 @@ async function discard(): Promise<void> {
       <section class="settings-main">
         <template v-if="active === 'basic'">
           <div class="settings-card">
-            <div class="card-head">
-              <div>
-                <h3>实例信息</h3>
-                <p>只读信息；如需修改请删除后重建实例</p>
-              </div>
-            </div>
             <div class="card-body">
               <div class="setting-row">
                 <div class="setting-copy"><div class="setting-title">实例名称</div></div>

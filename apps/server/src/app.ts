@@ -156,6 +156,7 @@ function registerRoutes(app: FastifyInstance): void {
     const { id } = req.params as { id: string }
     await app.core.login.disposeInstance(id)
     app.core.instances.remove(id)
+    app.core.runtimeConfig.dropInstance(id)
     reply.code(204)
     return null
   })

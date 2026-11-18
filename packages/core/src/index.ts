@@ -63,8 +63,9 @@ export function createCore(options: CreateCoreOptions = {}): Core {
   const logs = new LogRecorder(db)
   logs.attach(events)
   const settings = new SettingsManager(db, events)
-  const ai = new AiClient(() => settings.load(env))
   const runtimeConfig = new RuntimeConfigCache(instances, settings, events, env)
+  // 执行过程统一经 RuntimeConfigCache 读最新配置（D14）：保存即生效，无需重启实例
+  const ai = new AiClient(() => runtimeConfig.getAppSettings())
   const avatars = new AvatarService(instances, browsers, paths.avatarsDir, events)
 
   return {

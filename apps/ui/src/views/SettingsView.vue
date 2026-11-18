@@ -167,12 +167,6 @@ function removeTemplate(index: number): void {
       <section class="settings-main">
         <template v-if="active === 'ai'">
           <div class="settings-card">
-            <div class="card-head">
-              <div>
-                <h3>AI 服务</h3>
-                <p>模型连接与生成参数；开启且配置完整后，实例的 AI 回复才可用</p>
-              </div>
-            </div>
             <div class="card-body">
               <div class="setting-row">
                 <div class="setting-copy">
@@ -191,7 +185,7 @@ function removeTemplate(index: number): void {
               <template v-if="settings.ai.enabled">
                 <div class="setting-row">
                   <div class="setting-copy">
-                    <div class="setting-title">AI Request URL</div>
+                    <div class="setting-title">Base URL</div>
                     <div class="setting-desc">模型服务的接口地址</div>
                   </div>
                   <div class="control">
@@ -204,21 +198,20 @@ function removeTemplate(index: number): void {
                 </div>
                 <div class="setting-row">
                   <div class="setting-copy">
-                    <div class="setting-title">AI Request Type</div>
-                    <div class="setting-desc">接口协议类型</div>
+                    <div class="setting-title">接口协议类型</div>
+                    <div class="setting-desc">模型服务使用的接口协议</div>
                   </div>
                   <div class="control">
                     <el-select v-model="settings.ai.requestType">
-                      <el-option value="openai" label="OpenAI 兼容" />
+                      <el-option value="openai" label="OpenAI" />
                       <el-option value="anthropic" label="Anthropic" />
-                      <el-option value="custom" label="自定义" />
                     </el-select>
                   </div>
                 </div>
                 <div class="setting-row">
                   <div class="setting-copy">
-                    <div class="setting-title">Token</div>
-                    <div class="setting-desc">访问令牌（保密信息，仅保存在本地）</div>
+                    <div class="setting-title">API Key</div>
+                    <div class="setting-desc">访问密钥（保密信息，仅保存在本地）</div>
                   </div>
                   <div class="control">
                     <input
@@ -231,16 +224,16 @@ function removeTemplate(index: number): void {
                 </div>
                 <div class="setting-row">
                   <div class="setting-copy">
-                    <div class="setting-title">Max Context</div>
-                    <div class="setting-desc">上下文长度上限（用于裁剪历史消息）</div>
+                    <div class="setting-title">最大历史消息数</div>
+                    <div class="setting-desc">保留的最大历史消息条数，更旧的会被丢弃</div>
                   </div>
                   <div class="control">
                     <input
-                      v-model.number="settings.ai.maxContext"
+                      v-model.number="settings.ai.maxHistoryMessages"
                       class="field short"
                       type="number"
                     />
-                    <span class="unit">token</span>
+                    <span class="unit">条</span>
                   </div>
                 </div>
                 <div class="setting-row">

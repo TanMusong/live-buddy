@@ -22,7 +22,7 @@ const DEFAULT_TIMEOUT_MS = 8000
  *
  * 设计要点：
  * - **上下文走 API 消息数组**：历史轮次以 {role, content} 数组传递，不做提示词文本拼接；
- *   按 maxContext（近似 2 token/字符）裁剪最旧的非系统消息
+ *   按 maxHistoryMessages 裁剪，只保留最近的非系统消息
  * - **关闭思考**：多信号压制思考（reasoning_effort / enable_thinking /
  *   chat_template_kwargs；anthropic 默认不开思考），并剥离响应中的 think 标签，
  *   避免思考型模型把延迟拖到 10 秒级
@@ -36,7 +36,7 @@ export class AiClient {
     if (!ai.enabled || !ai.requestUrl.trim() || !ai.token.trim()) {
       throw new AppError('AI 配置未完成', 400)
     }
-    const trimmed = trimToContextBudget(messages, ai)
+    const trimmed = trimHistory(messages, ai)
     const body = buildRequestBody(ai, trimmed, options)
     const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
 
@@ -135,19 +135,9 @@ function stripThinkTags(content: string): string {
     .trim()
 }
 
-/** 按 maxContext（近似 2 token/字符）裁剪最旧的非系统消息 */
-function trimToContextBudget(messages: ChatMessage[], ai: AiSettings): ChatMessage[] {
-  const budgetChars = Math.max(500, ai.maxContext * 2)
+/** 按 maxHistoryMessages 裁剪：保留全部系统消息与最近的非系统消息 */
+function trimHistory(messages: ChatMessage[], ai: AiSettings): ChatMessage[] {
   const system = messages.filter((m) => m.role === 'system')
   const rest = messages.filter((m) => m.role !== 'system')
-  let total = system.reduce((sum, m) => sum + m.content.length, 0)
-  const kept: ChatMessage[] = []
-  for (let i = rest.length - 1; i >= 0; i--) {
-    total += rest[i].content.length
-    if (total > budgetChars && kept.length > 0) {
-      break
-    }
-    kept.unshift(rest[i])
-  }
-  return [...system, ...kept]
+  return [...system, ...rest.slice(-ai.maxHistoryMessages)]
 }
