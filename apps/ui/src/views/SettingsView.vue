@@ -25,7 +25,7 @@ const sections: { group: string; items: { id: SectionId; label: string; icon: st
   {
     group: '提示词模板',
     items: [
-      { id: 'welcome', label: PROMPT_CATEGORY_LABELS.welcome, icon: 'fa-solid fa-hand-wave' },
+      { id: 'welcome', label: PROMPT_CATEGORY_LABELS.welcome, icon: 'fa-solid fa-face-smile' },
       { id: 'like', label: PROMPT_CATEGORY_LABELS.like, icon: 'fa-solid fa-heart' },
       { id: 'giftThanks', label: PROMPT_CATEGORY_LABELS.giftThanks, icon: 'fa-solid fa-gift' },
       { id: 'reply', label: PROMPT_CATEGORY_LABELS.reply, icon: 'fa-solid fa-comment-dots' }

@@ -35,7 +35,7 @@ const sections = [
   {
     group: '自动化',
     items: [
-      { id: 'welcome' as const, label: '欢迎消息', icon: 'fa-solid fa-hand-wave' },
+      { id: 'welcome' as const, label: '欢迎消息', icon: 'fa-solid fa-face-smile' },
       { id: 'like' as const, label: '点赞消息', icon: 'fa-solid fa-heart' },
       { id: 'giftThanks' as const, label: '感谢礼物消息', icon: 'fa-solid fa-gift' },
       { id: 'rotation' as const, label: '轮播消息', icon: 'fa-solid fa-rotate' },
