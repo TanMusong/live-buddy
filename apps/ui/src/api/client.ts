@@ -59,6 +59,12 @@ export const api = {
     request<MonitorInstance>(`/api/instances/${id}/pause`, { method: 'POST' }),
   resumeInstance: (id: string) =>
     request<MonitorInstance>(`/api/instances/${id}/resume`, { method: 'POST' }),
+  updateInstanceBasics: (id: string, patch: { refreshIntervalSec: number }) =>
+    request<MonitorInstance>(`/api/instances/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch)
+    }),
   listInstanceLogs: (id: string, limit = 50) =>
     request<LogRecord[]>(`/api/instances/${id}/logs?limit=${limit}`),
   getInstanceConfig: (id: string) =>

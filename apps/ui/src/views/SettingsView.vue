@@ -16,7 +16,6 @@ type SectionId = 'ai' | PromptCategory | 'about'
 const settings = ref<AppSettings | null>(null)
 const baseline = ref('')
 const active = ref<SectionId>('ai')
-const search = ref('')
 const saving = ref(false)
 /** 标记待删除的模板 id（画删除线，保存时才真正删除） */
 const pendingDeleteIds = ref<Set<string>>(new Set())
@@ -40,16 +39,6 @@ const sections = computed<
     { group: '人工智能', items: aiItems },
     { group: '其他', items: [{ id: 'about', label: '关于', icon: 'fa-solid fa-circle-info' }] }
   ]
-})
-
-const visibleSections = computed(() => {
-  const keyword = search.value.trim()
-  return sections.value
-    .map((group) => ({
-      ...group,
-      items: keyword ? group.items.filter((item) => item.label.includes(keyword)) : group.items
-    }))
-    .filter((group) => group.items.length > 0)
 })
 
 const promptCategories: SectionId[] = ['welcome', 'like', 'giftThanks', 'reply']
@@ -228,11 +217,7 @@ function toggleDeleteTemplate(index: number): void {
 
     <div class="settings-layout">
       <aside class="settings-nav">
-        <div class="settings-search">
-          <i class="fa-solid fa-magnifying-glass"></i>
-          <input v-model="search" placeholder="搜索设置项…" />
-        </div>
-        <template v-for="(group, gi) in visibleSections" :key="group.group">
+        <template v-for="(group, gi) in sections" :key="group.group">
           <div v-if="gi > 0" class="nav-divider"></div>
           <div class="group-label">{{ group.group }}</div>
           <div

@@ -12,11 +12,12 @@ import {
 import { api } from '@/api/client'
 import { useAppStore } from '@/stores/app'
 import { useLoginStore } from '@/stores/login'
+import { openRoom, roomLabel } from '@/utils/room'
 import LoginQrDialog from '@/components/LoginQrDialog.vue'
 import MessageGroupFields from '@/components/config/MessageGroupFields.vue'
 import TemplateListEditor from '@/components/config/TemplateListEditor.vue'
 
-type SectionId = 'basic' | 'welcome' | 'like' | 'giftThanks' | 'rotation' | 'dialogue' | 'manage'
+type SectionId = 'basic' | 'welcome' | 'like' | 'giftThanks' | 'rotation' | 'dialogue'
 
 const route = useRoute()
 const router = useRouter()
@@ -29,6 +30,8 @@ const settings = ref<AppSettings | null>(null)
 const baseline = ref('')
 const active = ref<SectionId>('basic')
 const saving = ref(false)
+/** 基础设置中可编辑的刷新间隔（保存时写回实例） */
+const refreshIntervalSec = ref(30)
 /** 标题下横向标签：配置（自动化设置）/ 日志 */
 const tab = ref<'config' | 'logs'>('config')
 const logs = ref<LogRecord[]>([])
@@ -37,7 +40,7 @@ const loginVisible = ref(false)
 const sections = [
   {
     group: '实例',
-    items: [{ id: 'basic' as const, label: '基础信息', icon: 'fa-solid fa-circle-info' }]
+    items: [{ id: 'basic' as const, label: '基础', icon: 'fa-solid fa-circle-info' }]
   },
   {
     group: '自动化',
@@ -48,17 +51,19 @@ const sections = [
       { id: 'rotation' as const, label: '轮播消息', icon: 'fa-solid fa-rotate' },
       { id: 'dialogue' as const, label: '对话', icon: 'fa-solid fa-comment-dots' }
     ]
-  },
-  {
-    group: '管理',
-    items: [{ id: 'manage' as const, label: '操作', icon: 'fa-solid fa-screwdriver-wrench' }]
   }
 ]
 
 const aiConfigured = computed(() => (settings.value ? isAiConfigured(settings.value) : false))
-const dirty = computed(() =>
-  config.value ? JSON.stringify(config.value) !== baseline.value : false
-)
+const dirty = computed(() => {
+  if (!config.value) {
+    return false
+  }
+  return (
+    JSON.stringify({ config: config.value, refreshIntervalSec: refreshIntervalSec.value }) !==
+    baseline.value
+  )
+})
 
 const runStatus = computed(() => instance.value?.runStatus ?? 'created')
 const canLogin = computed(
@@ -68,6 +73,14 @@ const isLoggingIn = computed(() => runStatus.value === 'logging_in')
 const canPause = computed(() => runStatus.value === 'running')
 const canResume = computed(
   () => runStatus.value === 'paused' || runStatus.value === 'error' || runStatus.value === 'stopped'
+)
+/** 已登录（可注销登录）：登录按钮之外的状态 */
+const canLogout = computed(
+  () =>
+    runStatus.value === 'running' ||
+    runStatus.value === 'paused' ||
+    runStatus.value === 'error' ||
+    runStatus.value === 'stopped'
 )
 
 const promptTemplates = computed<PromptTemplate[]>(() => {
@@ -107,7 +120,11 @@ async function load(): Promise<void> {
     ])
     settings.value = appSettings
     config.value = normalizeConfig(result.config as DouyinPlatformConfig | null)
-    baseline.value = JSON.stringify(config.value)
+    refreshIntervalSec.value = instance.value.refreshIntervalSec
+    baseline.value = JSON.stringify({
+      config: config.value,
+      refreshIntervalSec: refreshIntervalSec.value
+    })
   } catch (e) {
     ElMessage.error(e instanceof Error ? e.message : String(e))
   }
@@ -154,7 +171,13 @@ async function save(): Promise<boolean> {
   saving.value = true
   try {
     await api.updateInstanceConfig(instance.value.id, parsed.data)
-    baseline.value = JSON.stringify(config.value)
+    instance.value = await api.updateInstanceBasics(instance.value.id, {
+      refreshIntervalSec: refreshIntervalSec.value
+    })
+    baseline.value = JSON.stringify({
+      config: config.value,
+      refreshIntervalSec: refreshIntervalSec.value
+    })
     ElMessage.success('配置已保存')
     return true
   } catch (e) {
@@ -229,6 +252,11 @@ async function openLogin(): Promise<void> {
   }
 }
 
+/** 注销登录：点击逻辑暂不实现 */
+function logout(): void {
+  /* 待实现 */
+}
+
 async function pauseInstance(): Promise<void> {
   if (!instance.value) {
     return
@@ -291,7 +319,20 @@ async function removeInstance(): Promise<void> {
     <div class="page-head">
       <div>
         <h1>{{ instance.name }}</h1>
-        <p class="subtitle">{{ store.platformName(instance.platform) }} · {{ instance.roomUrl }}</p>
+        <p class="subtitle">
+          {{ store.platformName(instance.platform) }} ·
+          <a class="room-link" @click="openRoom(instance.roomUrl)">{{
+            roomLabel(instance.roomUrl)
+          }}</a>
+        </p>
+      </div>
+      <div class="head-actions">
+        <button v-if="canLogin" class="lb-btn lb-btn-primary" @click="openLogin">登录</button>
+        <button v-else-if="isLoggingIn" class="lb-btn" disabled>登录中</button>
+        <button v-if="canLogout" class="lb-btn" @click="logout">注销登录</button>
+        <button v-if="canPause" class="lb-btn" @click="pauseInstance">暂停</button>
+        <button v-if="canResume" class="lb-btn" @click="resumeInstance">恢复</button>
+        <button class="lb-btn lb-btn-danger" @click="removeInstance">删除</button>
       </div>
     </div>
 
@@ -345,13 +386,21 @@ async function removeInstance(): Promise<void> {
               <div class="setting-row">
                 <div class="setting-copy"><div class="setting-title">直播间</div></div>
                 <div class="control">
-                  <span class="unit">{{ instance.roomUrl }}</span>
+                  <a class="room-link" @click="openRoom(instance.roomUrl)">{{
+                    roomLabel(instance.roomUrl)
+                  }}</a>
                 </div>
               </div>
               <div class="setting-row">
                 <div class="setting-copy"><div class="setting-title">刷新间隔</div></div>
                 <div class="control">
-                  <span class="unit">{{ instance.refreshIntervalSec }} 秒</span>
+                  <input
+                    v-model.number="refreshIntervalSec"
+                    class="field short"
+                    type="number"
+                    :min="1"
+                  />
+                  <span class="unit">秒</span>
                 </div>
               </div>
               <div class="setting-row">
@@ -567,33 +616,6 @@ async function removeInstance(): Promise<void> {
                       :label="tpl.label"
                     />
                   </el-select>
-                </div>
-              </div>
-            </div>
-          </div>
-        </template>
-        <template v-else-if="active === 'manage'">
-          <div class="settings-card">
-            <div class="card-head">
-              <div>
-                <h3>操作</h3>
-                <p>管理当前实例的运行</p>
-              </div>
-            </div>
-            <div class="card-body">
-              <div class="setting-row">
-                <div class="setting-copy">
-                  <div class="setting-title">运行操作</div>
-                  <div class="setting-desc">按实例当前状态显示可用操作</div>
-                </div>
-                <div class="control">
-                  <button v-if="canLogin" class="lb-btn lb-btn-primary" @click="openLogin">
-                    登录
-                  </button>
-                  <button v-else-if="isLoggingIn" class="lb-btn" disabled>登录中</button>
-                  <button v-if="canPause" class="lb-btn" @click="pauseInstance">暂停</button>
-                  <button v-if="canResume" class="lb-btn" @click="resumeInstance">恢复</button>
-                  <button class="lb-btn lb-btn-danger" @click="removeInstance">删除</button>
                 </div>
               </div>
             </div>

@@ -20,7 +20,11 @@ onMounted(() => {
   connectWs()
   unsubscribe = onLiveEvent((event) => {
     loginStore.handleEvent(event)
-    if (event.kind === 'login.succeeded' || event.kind === 'instance.status_changed') {
+    if (
+      event.kind === 'login.succeeded' ||
+      event.kind === 'instance.status_changed' ||
+      event.kind === 'live.status_changed'
+    ) {
       void appStore.refresh()
     }
   })

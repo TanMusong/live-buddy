@@ -122,6 +122,11 @@ export class MonitorInstanceManager {
     return this.applyPatch(id, { loginUsername })
   }
 
+  /** 更新实例基础设置（刷新间隔等） */
+  updateBasics(id: string, patch: { refreshIntervalSec?: number }): MonitorInstance {
+    return this.applyPatch(id, patch)
+  }
+
   /** 读取实例的平台配置（结构随平台而异；未保存时返回平台默认配置） */
   getPlatformConfig(id: string): PlatformConfig | null {
     const row = this.db.select().from(instances).where(eq(instances.id, id)).get()

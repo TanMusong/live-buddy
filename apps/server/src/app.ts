@@ -71,6 +71,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   })
 
   registerRoutes(app)
+  // 开播状态监测：为运行中的实例开启纯被动检测（页面 DOM 只读）
+  core.liveMonitor.startForRunning()
 
   if (options.serveStatic) {
     const staticDir = options.staticDir ?? path.resolve(__dirname, '..', '..', 'ui', 'dist')
@@ -166,6 +168,7 @@ function registerRoutes(app: FastifyInstance): void {
     await app.core.login.disposeInstance(id)
     app.core.instances.remove(id)
     app.core.runtimeConfig.dropInstance(id)
+    app.core.liveMonitor.unwatch(id)
     reply.code(204)
     return null
   })
@@ -196,6 +199,14 @@ function registerRoutes(app: FastifyInstance): void {
   app.post('/api/instances/:id/pause', async (req) => {
     const { id } = req.params as { id: string }
     return app.core.instances.setRunStatus(id, 'paused')
+  })
+
+  const patchInstanceSchema = z.object({ refreshIntervalSec: z.number().int().positive() })
+
+  app.patch('/api/instances/:id', async (req) => {
+    const { id } = req.params as { id: string }
+    const body = patchInstanceSchema.parse(req.body)
+    return app.core.instances.updateBasics(id, body)
   })
 
   app.post('/api/instances/:id/resume', async (req) => {

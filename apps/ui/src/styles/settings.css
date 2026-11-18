@@ -15,29 +15,6 @@
   top: 18px;
 }
 
-.settings-search {
-  height: 34px;
-  border: 1px solid #303340;
-  background: #13151b;
-  border-radius: 7px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 10px;
-  color: var(--lb-subtle);
-  margin: 2px 3px 13px;
-}
-
-.settings-search input {
-  border: 0;
-  outline: 0;
-  background: transparent;
-  width: 100%;
-  font-size: 11px;
-  color: var(--lb-text);
-  font-family: inherit;
-}
-
 .group-label {
   padding: 12px 10px 5px;
   color: #717789;
@@ -298,6 +275,17 @@ textarea.field {
   margin-left: auto;
   display: flex;
   gap: 9px;
+}
+
+/* 直播间地址：可点击，新窗口/系统浏览器打开 */
+.room-link {
+  color: #a99fff;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.room-link:hover {
+  text-decoration: underline;
 }
 
 /* ===== 页面头与按钮（设计稿） ===== */

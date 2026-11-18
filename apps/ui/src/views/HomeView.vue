@@ -6,6 +6,7 @@ import type { MonitorInstance } from '@livebuddy/shared'
 import { api } from '@/api/client'
 import { useAppStore } from '@/stores/app'
 import { useLoginStore } from '@/stores/login'
+import { openRoom, roomLabel } from '@/utils/room'
 import LoginQrDialog from '@/components/LoginQrDialog.vue'
 
 const store = useAppStore()
@@ -98,6 +99,7 @@ function statusOf(instance: MonitorInstance): StatusView {
 /** 列表项唯一按钮：按运行状态给出登录 / 登录中（禁用） / 暂停 / 恢复 */
 interface StateAction {
   label: string
+  icon: string
   kind: 'login' | 'pause' | 'resume' | 'none'
   disabled: boolean
 }
@@ -106,17 +108,17 @@ function stateAction(runStatus: string): StateAction {
   switch (runStatus) {
     case 'created':
     case 'login_expired':
-      return { label: '登录', kind: 'login', disabled: false }
+      return { label: '登录', icon: 'fa-right-to-bracket', kind: 'login', disabled: false }
     case 'logging_in':
-      return { label: '登录中', kind: 'none', disabled: true }
+      return { label: '登录中', icon: 'fa-hourglass-half', kind: 'none', disabled: true }
     case 'running':
-      return { label: '暂停', kind: 'pause', disabled: false }
+      return { label: '暂停', icon: 'fa-pause', kind: 'pause', disabled: false }
     case 'paused':
     case 'error':
     case 'stopped':
-      return { label: '恢复', kind: 'resume', disabled: false }
+      return { label: '恢复', icon: 'fa-play', kind: 'resume', disabled: false }
     default:
-      return { label: '登录', kind: 'login', disabled: false }
+      return { label: '登录', icon: 'fa-right-to-bracket', kind: 'login', disabled: false }
   }
 }
 
@@ -138,21 +140,6 @@ function showAvatar(instance: MonitorInstance): boolean {
 
 function avatarUrl(instanceId: string): string {
   return `/api/instances/${instanceId}/avatar`
-}
-
-/** 直播间地址显示为 #房间号（live.douyin.com/ 后接的数字） */
-function roomLabel(roomUrl: string): string {
-  const matched = roomUrl.match(/live\.douyin\.com\/(\d+)/)
-  return matched ? `#${matched[1]}` : roomUrl
-}
-
-/** 打开直播间：桌面端用系统浏览器，Web 端新标签页 */
-function openRoom(roomUrl: string): void {
-  if (window.livebuddy?.openExternal) {
-    void window.livebuddy.openExternal(roomUrl)
-    return
-  }
-  window.open(roomUrl, '_blank', 'noopener')
 }
 
 function formatTime(iso: string): string {
@@ -366,6 +353,7 @@ async function changeRunState(id: string, op: 'pause' | 'resume'): Promise<void>
             :disabled="stateAction(instance.runStatus).disabled"
             @click.stop="onStateAction(instance)"
           >
+            <i class="fa-solid" :class="stateAction(instance.runStatus).icon"></i>
             {{ stateAction(instance.runStatus).label }}
           </button>
         </div>
@@ -758,17 +746,6 @@ async function changeRunState(id: string, op: 'pause' | 'resume'): Promise<void>
   text-overflow: ellipsis;
 }
 
-/* 直播间地址：可点击，新窗口/系统浏览器打开 */
-.room-link {
-  color: #a99fff;
-  cursor: pointer;
-  text-decoration: none;
-}
-
-.room-link:hover {
-  text-decoration: underline;
-}
-
 .status-col {
   display: flex;
   flex-direction: column;
@@ -842,6 +819,13 @@ async function changeRunState(id: string, op: 'pause' | 'resume'): Promise<void>
   white-space: nowrap;
   cursor: pointer;
   font-family: inherit;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.lb-action i {
+  font-size: 10px;
 }
 
 .lb-action:hover {
