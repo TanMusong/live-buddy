@@ -1,21 +1,30 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import type { MonitorInstance } from '@livebuddy/shared'
 import { useAppStore } from '@/stores/app'
 import { useLoginStore } from '@/stores/login'
 import CreateInstanceDialog from '@/components/CreateInstanceDialog.vue'
 import LoginQrDialog from '@/components/LoginQrDialog.vue'
+import InstanceConfigDialog from '@/components/config/InstanceConfigDialog.vue'
 
 const store = useAppStore()
 const loginStore = useLoginStore()
 
 const createVisible = ref(false)
 const loginVisible = ref(false)
+const configVisible = ref(false)
+const configInstance = ref<MonitorInstance | null>(null)
 
 onMounted(() => {
   void store.refresh()
   void store.loadPlatforms()
 })
+
+function openConfig(instance: MonitorInstance): void {
+  configInstance.value = instance
+  configVisible.value = true
+}
 
 async function openLogin(instanceId: string): Promise<void> {
   loginStore.openFor(instanceId)
@@ -56,7 +65,13 @@ async function removeInstance(id: string, name: string): Promise<void> {
 }
 
 function canLogin(runStatus: string): boolean {
-  return runStatus === 'created' || runStatus === 'login_expired' || runStatus === 'error'
+  // logging_in 也允许点击：重新唤起二维码弹窗（重发新码）
+  return (
+    runStatus === 'created' ||
+    runStatus === 'logging_in' ||
+    runStatus === 'login_expired' ||
+    runStatus === 'error'
+  )
 }
 </script>
 
@@ -102,7 +117,7 @@ function canLogin(runStatus: string): boolean {
         <el-table-column prop="runStatus" label="运行状态" width="110" />
         <el-table-column prop="liveStatus" label="开播状态" width="100" />
         <el-table-column prop="loginUsername" label="登录账号" width="120" show-overflow-tooltip />
-        <el-table-column label="操作" width="150" fixed="right">
+        <el-table-column label="操作" width="180" fixed="right">
           <template #default="{ row }">
             <el-button
               v-if="canLogin(row.runStatus)"
@@ -113,6 +128,7 @@ function canLogin(runStatus: string): boolean {
             >
               登录
             </el-button>
+            <el-button size="small" type="primary" link @click="openConfig(row)">配置</el-button>
             <el-button size="small" type="danger" link @click="removeInstance(row.id, row.name)">
               删除
             </el-button>
@@ -123,6 +139,11 @@ function canLogin(runStatus: string): boolean {
 
     <CreateInstanceDialog v-model="createVisible" @created="store.refresh()" />
     <LoginQrDialog v-model="loginVisible" @retry="retryLogin" @succeeded="store.refresh()" />
+    <InstanceConfigDialog
+      v-model="configVisible"
+      :instance="configInstance"
+      @saved="store.refresh()"
+    />
   </div>
 </template>
 

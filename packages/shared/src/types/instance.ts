@@ -14,11 +14,6 @@ export type InstanceRunStatus =
 /** 直播间开播状态 */
 export type LiveStatus = 'unknown' | 'live' | 'offline'
 
-/** 自动回复配置（具体形态待定，先提供总开关） */
-export interface AutoReplyConfig {
-  enabled: boolean
-}
-
 /** 一个监控实例 = 一个平台账号 + 一个直播间 */
 export interface MonitorInstance {
   id: string
@@ -32,7 +27,6 @@ export interface MonitorInstance {
   accountLabel: string
   /** 登录成功后从平台获取的用户名 */
   loginUsername: string
-  autoReply: AutoReplyConfig
   runStatus: InstanceRunStatus
   liveStatus: LiveStatus
   createdAt: string

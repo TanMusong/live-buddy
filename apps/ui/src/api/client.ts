@@ -1,4 +1,4 @@
-import type { ApiError, ApiHealth, MonitorInstance } from '@livebuddy/shared'
+import type { ApiError, ApiHealth, MonitorInstance, PlatformConfig } from '@livebuddy/shared'
 
 export interface PlatformInfo {
   id: string
@@ -47,5 +47,14 @@ export const api = {
   startLogin: (id: string) =>
     request<{ status: string }>(`/api/instances/${id}/login`, {
       method: 'POST'
-    })
+    }),
+  getInstanceConfig: (id: string) =>
+    request<{ platform: string; config: PlatformConfig | null }>(`/api/instances/${id}/config`),
+  updateInstanceConfig: (id: string, config: PlatformConfig) =>
+    request<{ platform: string; config: PlatformConfig }>(`/api/instances/${id}/config`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ config })
+    }),
+  getSettings: () => request<{ aiConfigured: boolean }>('/api/settings')
 }

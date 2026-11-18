@@ -8,7 +8,11 @@ export default defineConfig({
   plugins: [vue()],
   resolve: {
     alias: {
-      '@': fileURLToPath(new URL('./src', import.meta.url))
+      '@': fileURLToPath(new URL('./src', import.meta.url)),
+      // 直接使用 workspace 包源码，绕开 CJS 产物的具名导出 interop 问题
+      '@livebuddy/shared': fileURLToPath(
+        new URL('../../packages/shared/src/index.ts', import.meta.url)
+      )
     }
   },
   server: {

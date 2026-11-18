@@ -1,10 +1,11 @@
 import {
+  createDefaultPlatformConfig,
   createId,
   nowIso,
-  type AutoReplyConfig,
   type InstanceRunStatus,
   type LiveStatus,
-  type MonitorInstance
+  type MonitorInstance,
+  type PlatformConfig
 } from '@livebuddy/shared'
 import { eq } from 'drizzle-orm'
 import type { Db } from '../db'
@@ -39,7 +40,7 @@ const RUN_STATUS_TRANSITIONS: Record<InstanceRunStatus, InstanceRunStatus[]> = {
 }
 
 /**
- * 监控实例生命周期管理：创建 / 删除 / 暂停 / 恢复 / 登录状态流转。
+ * 监控实例生命周期管理：创建 / 删除 / 暂停 / 恢复 / 登录状态流转 / 平台配置存取。
  * 只管理实例自身状态，不负责直播间网页处理（由平台脚本包承担）。
  *
  * 暂停语义（由运行时编排执行，此处只做状态记录）：
@@ -63,6 +64,7 @@ export class MonitorInstanceManager {
 
   create(input: CreateInstanceInput): MonitorInstance {
     const now = nowIso()
+    const defaultConfig = createDefaultPlatformConfig(input.platform)
     const record = {
       id: createId(),
       name: input.name,
@@ -71,7 +73,7 @@ export class MonitorInstanceManager {
       refreshIntervalSec: input.refreshIntervalSec ?? DEFAULT_REFRESH_INTERVAL_SEC,
       accountLabel: input.accountLabel ?? '',
       loginUsername: '',
-      autoReplyEnabled: false,
+      platformConfig: defaultConfig ? JSON.stringify(defaultConfig) : null,
       runStatus: 'created' as const,
       liveStatus: 'unknown' as const,
       createdAt: now,
@@ -119,9 +121,30 @@ export class MonitorInstanceManager {
     return this.applyPatch(id, { loginUsername })
   }
 
-  /** 修改自动回复配置 */
-  updateAutoReply(id: string, config: AutoReplyConfig): MonitorInstance {
-    return this.applyPatch(id, { autoReply: config })
+  /** 读取实例的平台配置（结构随平台而异；未保存时返回平台默认配置） */
+  getPlatformConfig(id: string): PlatformConfig | null {
+    const row = this.db.select().from(instances).where(eq(instances.id, id)).get()
+    if (!row) {
+      throw new AppError(`实例不存在: ${id}`, 404)
+    }
+    if (row.platformConfig) {
+      try {
+        return JSON.parse(row.platformConfig) as PlatformConfig
+      } catch {
+        // 落盘内容损坏时回退默认配置
+      }
+    }
+    return createDefaultPlatformConfig(row.platform)
+  }
+
+  /** 保存实例的平台配置（调用方负责用平台 Zod schema 校验） */
+  setPlatformConfig(id: string, config: PlatformConfig): void {
+    this.require(id)
+    this.db
+      .update(instances)
+      .set({ platformConfig: JSON.stringify(config), updatedAt: nowIso() })
+      .where(eq(instances.id, id))
+      .run()
   }
 
   /** 刷新直播间时检测到登录失效：转状态并暂停自动刷新 */
@@ -147,23 +170,12 @@ export class MonitorInstanceManager {
   private applyPatch(
     id: string,
     patch: Partial<
-      Pick<
-        MonitorInstance,
-        'runStatus' | 'liveStatus' | 'loginUsername' | 'refreshIntervalSec' | 'autoReply'
-      >
+      Pick<MonitorInstance, 'runStatus' | 'liveStatus' | 'loginUsername' | 'refreshIntervalSec'>
     >
   ): MonitorInstance {
-    const columnPatch: Record<string, unknown> = {}
-    for (const [key, value] of Object.entries(patch)) {
-      if (key === 'autoReply') {
-        columnPatch.autoReplyEnabled = (value as AutoReplyConfig).enabled
-      } else {
-        columnPatch[key] = value
-      }
-    }
     this.db
       .update(instances)
-      .set({ ...columnPatch, updatedAt: nowIso() })
+      .set({ ...patch, updatedAt: nowIso() })
       .where(eq(instances.id, id))
       .run()
     return this.require(id)
@@ -181,7 +193,6 @@ function toModel(row: InstanceRow): MonitorInstance {
     refreshIntervalSec: row.refreshIntervalSec,
     accountLabel: row.accountLabel,
     loginUsername: row.loginUsername,
-    autoReply: { enabled: row.autoReplyEnabled },
     runStatus: row.runStatus,
     liveStatus: row.liveStatus,
     createdAt: row.createdAt,

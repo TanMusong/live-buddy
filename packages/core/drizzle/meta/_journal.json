@@ -15,6 +15,20 @@
       "when": 1794865255539,
       "tag": "0001_equal_captain_cross",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1794946974609,
+      "tag": "0002_ordinary_baron_strucker",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1794946981131,
+      "tag": "0003_good_james_howlett",
+      "breakpoints": true
     }
   ]
 }

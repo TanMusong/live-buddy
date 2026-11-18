@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { z, ZodError } from 'zod'
 import { AppError, createCore, type Core } from '@livebuddy/core'
-import type { ApiHealth } from '@livebuddy/shared'
+import { platformConfigSchemas, type ApiHealth, type PlatformConfig } from '@livebuddy/shared'
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -85,6 +85,15 @@ function registerRoutes(app: FastifyInstance): void {
     uptimeMs: Math.round(process.uptime() * 1000)
   }))
 
+  /**
+   * 程序设置（与平台无关）只读视图。
+   * 完整的程序设置界面尚未实现；此处仅暴露平台配置依赖的 AI 配置就绪标志
+   * （来源为环境变量 LB_AI_BASE_URL / LB_AI_API_KEY，未来改为程序设置存储）。
+   */
+  app.get('/api/settings', async () => ({
+    aiConfigured: Boolean(app.core.env.LB_AI_BASE_URL && app.core.env.LB_AI_API_KEY)
+  }))
+
   app.get('/api/platforms', async () =>
     app.core.platforms.list().map((p) => ({ id: p.id, displayName: p.displayName }))
   )
@@ -99,6 +108,33 @@ function registerRoutes(app: FastifyInstance): void {
     const created = app.core.instances.create(body)
     reply.code(201)
     return created
+  })
+
+  app.get('/api/instances/:id/config', async (req) => {
+    const { id } = req.params as { id: string }
+    const instance = app.core.instances.get(id)
+    if (!instance) {
+      throw new AppError(`实例不存在: ${id}`, 404)
+    }
+    return { platform: instance.platform, config: app.core.instances.getPlatformConfig(id) }
+  })
+
+  const putConfigSchema = z.object({ config: z.unknown() })
+
+  app.put('/api/instances/:id/config', async (req) => {
+    const { id } = req.params as { id: string }
+    const instance = app.core.instances.get(id)
+    if (!instance) {
+      throw new AppError(`实例不存在: ${id}`, 404)
+    }
+    const schema = platformConfigSchemas[instance.platform]
+    if (!schema) {
+      throw new AppError(`平台 ${instance.platform} 的配置尚未实现`, 400)
+    }
+    const body = putConfigSchema.parse(req.body)
+    const config = schema.parse(body.config) as PlatformConfig
+    app.core.instances.setPlatformConfig(id, config)
+    return { platform: instance.platform, config }
   })
 
   app.delete('/api/instances/:id', async (req, reply) => {

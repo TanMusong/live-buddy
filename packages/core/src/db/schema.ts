@@ -15,7 +15,8 @@ export const instances = sqliteTable('instances', {
   accountLabel: text('account_label').notNull().default(''),
   /** 登录成功后从平台获取的用户名 */
   loginUsername: text('login_username').notNull().default(''),
-  autoReplyEnabled: integer('auto_reply_enabled', { mode: 'boolean' }).notNull().default(false),
+  /** 平台配置（JSON，结构随平台而异，由对应平台的 Zod schema 约束） */
+  platformConfig: text('platform_config'),
   runStatus: text('run_status').$type<InstanceRunStatus>().notNull().default('created'),
   liveStatus: text('live_status').$type<LiveStatus>().notNull().default('unknown'),
   createdAt: text('created_at').notNull(),
