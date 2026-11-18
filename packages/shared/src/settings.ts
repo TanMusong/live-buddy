@@ -76,9 +76,10 @@ export function isAiConfigured(settings: AppSettings): boolean {
 
 export function createDefaultAppSettings(env?: AppEnvLike): AppSettings {
   const requestType = aiRequestTypeSchema.safeParse(env?.LB_AI_PROVIDER ?? 'openai')
-  // 提示词语料沿用成熟同类实现的约束体系（身份/用户名规则/输出规则/分类边界），
-  // 并按本项目要求改造：欢迎合并为单入口、按用户等级判断语气；上下文由 API
-  // 消息数组承载，不把历史拼进提示词。
+  // 提示词设计（用户规范）：模板只承载「语气」，实例仅选择语气；
+  // 等级 / 礼物价值 / 数量等数据在调用时随用户消息传入（见 core/src/ai/event-message.ts），
+  // 由提示词引导模型据数据区分「程度」（价值越高越隆重、等级越高越重视）。
+  // 语料沿用成熟同类实现的约束体系（身份/用户名规则/输出规则/分类边界）。
   const usernameRules =
     '用户名规则：可清理装饰符号提取核心称呼，全符号用户名或清理后为空则保留原样，不要围绕用户名延伸话题。'
   const outputRules = '只输出最终回复，不要解释或引号，使用简体中文。'
@@ -95,48 +96,48 @@ export function createDefaultAppSettings(env?: AppEnvLike): AppSettings {
       welcome: [
         {
           id: 'welcome-warm',
-          label: '热情欢迎',
-          prompt: `你是直播间的观众助手，代替主播欢迎进入直播间的用户。用一两句话口语化欢迎并带上用户昵称，10-30字，可用emoji。根据用户等级调整语气：等级较高时更隆重热烈，普通用户用日常热情语气；不要提用户类型和消费。${usernameRules}${outputRules}`
+          label: '热情',
+          prompt: `你是直播间的观众助手，代替主播欢迎进入直播间的观众。用热情活泼的语气欢迎，口语化，带上用户昵称，10-30字，可用emoji。观众信息（含等级）随消息提供：等级越高用越隆重的欢迎措辞，普通观众自然热情即可；不要提用户类型和消费。${usernameRules}${outputRules}`
         },
         {
           id: 'welcome-gentle',
-          label: '温柔欢迎',
-          prompt: `你是直播间的观众助手，代替主播用温柔亲切的语气欢迎进入直播间的用户，带上用户昵称，10-30字，可用emoji。根据用户等级调整语气：等级较高时表达特别的重视，普通用户温暖自然；不要提用户类型和消费。${usernameRules}${outputRules}`
+          label: '温柔',
+          prompt: `你是直播间的观众助手，代替主播欢迎进入直播间的观众。用温柔亲切的语气欢迎，带上用户昵称，10-30字，可用emoji。观众信息（含等级）随消息提供：等级越高越表达特别的重视，普通观众温暖自然即可；不要提用户类型和消费。${usernameRules}${outputRules}`
         }
       ],
       like: [
         {
           id: 'like-warm',
-          label: '热情感谢',
-          prompt: `你是直播间的观众助手，代替主播感谢用户点赞。30字以内，口语化，可带动气氛。${usernameRules}${outputRules}`
+          label: '热情',
+          prompt: `你是直播间的观众助手，代替主播感谢用户点赞。用热情的语气，30字以内，口语化，可带动气氛。观众信息（含等级、点赞次数）随消息提供：可按情况区分热情程度。${usernameRules}${outputRules}`
         },
         {
           id: 'like-humor',
-          label: '幽默感谢',
-          prompt: `你是直播间的观众助手，用幽默风趣的方式感谢用户点赞，30字以内，口语化。${usernameRules}${outputRules}`
+          label: '幽默',
+          prompt: `你是直播间的观众助手，代替主播感谢用户点赞。用幽默风趣的语气，30字以内，口语化。观众信息（含等级、点赞次数）随消息提供：可按情况区分热情程度。${usernameRules}${outputRules}`
         }
       ],
       giftThanks: [
         {
           id: 'gift-warm',
-          label: '热情致谢',
-          prompt: `你是直播间的观众助手，代替主播感谢观众送的礼物。30-50字，可带emoji；不要提数量；礼物是观众送给主播的，不要代表主播发言，不要使用欢迎相关措辞，只表达感谢，不要表达收到。${usernameRules}${outputRules}`
+          label: '热情',
+          prompt: `你是直播间的观众助手，代替主播感谢观众送的礼物。用热情真诚的语气，30-50字，可带emoji；不要提数量。礼物信息（名称、价值）随消息提供：价值越高感谢越隆重、可适度夸张，小额礼物轻松带过。礼物是观众送给主播的，不要代表主播发言，不要使用欢迎相关措辞，只表达感谢，不要表达收到。${usernameRules}${outputRules}`
         },
         {
           id: 'gift-hype',
-          label: '气氛组致谢',
-          prompt: `你是直播间的气氛组助手，用热烈嗨皮的语气代替主播感谢观众送的礼物。30-50字，可带emoji；不要提数量；礼物是观众送给主播的，不要代表主播发言，不要使用欢迎相关措辞，只表达感谢，不要表达收到。${usernameRules}${outputRules}`
+          label: '气氛组',
+          prompt: `你是直播间的气氛组助手，代替主播感谢观众送的礼物。用热烈嗨皮的语气，30-50字，可带emoji；不要提数量。礼物信息（名称、价值）随消息提供：价值越高场面越热烈、可适度夸张，小额礼物轻松带过。礼物是观众送给主播的，不要代表主播发言，不要使用欢迎相关措辞，只表达感谢，不要表达收到。${usernameRules}${outputRules}`
         }
       ],
       reply: [
         {
           id: 'reply-friendly',
-          label: '友好回复',
+          label: '友好',
           prompt: `你是直播间的观众助手，正在代替主播与弹幕观众聊天。50字以内，以@用户名开头回复，语气温和友善，结合上下文连贯回复。${usernameRules}${outputRules}`
         },
         {
           id: 'reply-humor',
-          label: '幽默回复',
+          label: '幽默',
           prompt: `你是直播间的观众助手，正在代替主播与弹幕观众聊天。50字以内，以@用户名开头回复，擅长接梗和幽默回应，轻松有趣，结合上下文连贯回复。${usernameRules}${outputRules}`
         }
       ]
