@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   PROMPT_CATEGORY_LABELS,
@@ -17,29 +17,30 @@ const active = ref<SectionId>('ai')
 const search = ref('')
 const saving = ref(false)
 
-const sections: { group: string; items: { id: SectionId; label: string; icon: string }[] }[] = [
-  {
-    group: '人工智能',
-    items: [{ id: 'ai', label: 'AI 配置', icon: 'fa-solid fa-wand-magic-sparkles' }]
-  },
-  {
-    group: '提示词模板',
-    items: [
+/* 提示词分类挂在「人工智能」下，随 AI 开关实时显隐（读表单状态，不看已保存值） */
+const sections = computed<
+  { group: string; items: { id: SectionId; label: string; icon: string }[] }[]
+>(() => {
+  const aiItems: { id: SectionId; label: string; icon: string }[] = [
+    { id: 'ai', label: 'AI 配置', icon: 'fa-solid fa-wand-magic-sparkles' }
+  ]
+  if (settings.value?.ai.enabled) {
+    aiItems.push(
       { id: 'welcome', label: PROMPT_CATEGORY_LABELS.welcome, icon: 'fa-solid fa-face-smile' },
       { id: 'like', label: PROMPT_CATEGORY_LABELS.like, icon: 'fa-solid fa-heart' },
       { id: 'giftThanks', label: PROMPT_CATEGORY_LABELS.giftThanks, icon: 'fa-solid fa-gift' },
       { id: 'reply', label: PROMPT_CATEGORY_LABELS.reply, icon: 'fa-solid fa-comment-dots' }
-    ]
-  },
-  {
-    group: '其他',
-    items: [{ id: 'about', label: '关于', icon: 'fa-solid fa-circle-info' }]
+    )
   }
-]
+  return [
+    { group: '人工智能', items: aiItems },
+    { group: '其他', items: [{ id: 'about', label: '关于', icon: 'fa-solid fa-circle-info' }] }
+  ]
+})
 
 const visibleSections = computed(() => {
   const keyword = search.value.trim()
-  return sections
+  return sections.value
     .map((group) => ({
       ...group,
       items: keyword ? group.items.filter((item) => item.label.includes(keyword)) : group.items
@@ -49,6 +50,16 @@ const visibleSections = computed(() => {
 
 const promptCategories: SectionId[] = ['welcome', 'like', 'giftThanks', 'reply']
 const isPromptSection = computed(() => promptCategories.includes(active.value))
+
+/* AI 关闭时提示词入口隐藏（如「恢复默认设置」路径），停在提示词分页则切回 AI 配置 */
+watch(
+  () => settings.value?.ai.enabled,
+  (enabled) => {
+    if (!enabled && promptCategories.includes(active.value)) {
+      active.value = 'ai'
+    }
+  }
+)
 const dirty = computed(() => {
   return settings.value ? JSON.stringify(settings.value) !== baseline.value : false
 })
@@ -177,69 +188,71 @@ function removeTemplate(index: number): void {
                   ></button>
                 </div>
               </div>
-              <div class="setting-row">
-                <div class="setting-copy">
-                  <div class="setting-title">AI Request URL</div>
-                  <div class="setting-desc">模型服务的接口地址</div>
+              <template v-if="settings.ai.enabled">
+                <div class="setting-row">
+                  <div class="setting-copy">
+                    <div class="setting-title">AI Request URL</div>
+                    <div class="setting-desc">模型服务的接口地址</div>
+                  </div>
+                  <div class="control">
+                    <input
+                      v-model="settings.ai.requestUrl"
+                      class="field"
+                      placeholder="https://api.example.com/v1/chat/completions"
+                    />
+                  </div>
                 </div>
-                <div class="control">
-                  <input
-                    v-model="settings.ai.requestUrl"
-                    class="field"
-                    placeholder="https://api.example.com/v1/chat/completions"
-                  />
+                <div class="setting-row">
+                  <div class="setting-copy">
+                    <div class="setting-title">AI Request Type</div>
+                    <div class="setting-desc">接口协议类型</div>
+                  </div>
+                  <div class="control">
+                    <el-select v-model="settings.ai.requestType">
+                      <el-option value="openai" label="OpenAI 兼容" />
+                      <el-option value="anthropic" label="Anthropic" />
+                      <el-option value="custom" label="自定义" />
+                    </el-select>
+                  </div>
                 </div>
-              </div>
-              <div class="setting-row">
-                <div class="setting-copy">
-                  <div class="setting-title">AI Request Type</div>
-                  <div class="setting-desc">接口协议类型</div>
+                <div class="setting-row">
+                  <div class="setting-copy">
+                    <div class="setting-title">Token</div>
+                    <div class="setting-desc">访问令牌（保密信息，仅保存在本地）</div>
+                  </div>
+                  <div class="control">
+                    <input
+                      v-model="settings.ai.token"
+                      class="field"
+                      type="password"
+                      placeholder="访问令牌"
+                    />
+                  </div>
                 </div>
-                <div class="control">
-                  <el-select v-model="settings.ai.requestType">
-                    <el-option value="openai" label="OpenAI 兼容" />
-                    <el-option value="anthropic" label="Anthropic" />
-                    <el-option value="custom" label="自定义" />
-                  </el-select>
+                <div class="setting-row">
+                  <div class="setting-copy">
+                    <div class="setting-title">Max Context</div>
+                    <div class="setting-desc">上下文长度上限（用于裁剪历史消息）</div>
+                  </div>
+                  <div class="control">
+                    <input
+                      v-model.number="settings.ai.maxContext"
+                      class="field short"
+                      type="number"
+                    />
+                    <span class="unit">token</span>
+                  </div>
                 </div>
-              </div>
-              <div class="setting-row">
-                <div class="setting-copy">
-                  <div class="setting-title">Token</div>
-                  <div class="setting-desc">访问令牌（保密信息，仅保存在本地）</div>
+                <div class="setting-row">
+                  <div class="setting-copy">
+                    <div class="setting-title">模型</div>
+                    <div class="setting-desc">模型名称，例如 gpt-4o-mini</div>
+                  </div>
+                  <div class="control">
+                    <input v-model="settings.ai.model" class="field" placeholder="模型名称" />
+                  </div>
                 </div>
-                <div class="control">
-                  <input
-                    v-model="settings.ai.token"
-                    class="field"
-                    type="password"
-                    placeholder="访问令牌"
-                  />
-                </div>
-              </div>
-              <div class="setting-row">
-                <div class="setting-copy">
-                  <div class="setting-title">Max Context</div>
-                  <div class="setting-desc">上下文长度上限（用于裁剪历史消息）</div>
-                </div>
-                <div class="control">
-                  <input
-                    v-model.number="settings.ai.maxContext"
-                    class="field short"
-                    type="number"
-                  />
-                  <span class="unit">token</span>
-                </div>
-              </div>
-              <div class="setting-row">
-                <div class="setting-copy">
-                  <div class="setting-title">模型</div>
-                  <div class="setting-desc">模型名称，例如 gpt-4o-mini</div>
-                </div>
-                <div class="control">
-                  <input v-model="settings.ai.model" class="field" placeholder="模型名称" />
-                </div>
-              </div>
+              </template>
             </div>
           </div>
         </template>
