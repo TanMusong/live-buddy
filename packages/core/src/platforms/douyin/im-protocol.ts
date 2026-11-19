@@ -21,8 +21,10 @@ export interface ImUser {
   id: string
   nickname: string
   displayId?: string
-  /** 用户等级（徽章 URL 解析） */
+  /** 用户等级（徽章 URL 解析的精确值） */
   level?: number
+  /** 等级段（等级被隐藏时的区间艺术图，如 [45, 49]） */
+  levelRange?: [number, number]
   /** 粉丝团等级 */
   fanLevel?: number
   /** 全部疑似徽章图 URL（未识别的由 hook 告警，供补充匹配规则） */

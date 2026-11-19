@@ -12,6 +12,8 @@ export interface RawCapture {
   user: string
   content?: string
   level?: number
+  /** 等级段（等级被隐藏时的区间艺术图 aweme_pay_grade_2x_X_Y） */
+  levelRange?: [number, number]
   /** 粉丝团等级（fansclub_level 徽章解析） */
   fanLevel?: number
   count?: number
@@ -45,10 +47,18 @@ export function installDouyinCapture(): void {
   }
 
   /** 解析用户等级徽章（未识别的徽章 URL 一并上报，供补充匹配规则） */
-  const parseBadges = (root: Element): { level?: number; fanLevel?: number; badges: string[] } => {
+  const parseBadges = (
+    root: Element
+  ): {
+    level?: number
+    levelRange?: [number, number]
+    fanLevel?: number
+    badges: string[]
+  } => {
     const BADGEISH = /level|badge|fansc|grade|guard|vip/i
     const badges: string[] = []
     let level: number | undefined
+    let levelRange: [number, number] | undefined
     let fanLevel: number | undefined
     for (const img of Array.from(root.querySelectorAll('img'))) {
       const src = img.getAttribute('src') ?? ''
@@ -64,6 +74,14 @@ export function installDouyinCapture(): void {
           level = n
         }
       }
+      const range = /aweme_pay_grade[^/]*?_(\d+)_(\d+)\./i.exec(src)
+      if (range) {
+        const min = Number.parseInt(range[1], 10)
+        const max = Number.parseInt(range[2], 10)
+        if (Number.isFinite(min) && Number.isFinite(max) && min <= max) {
+          levelRange = [min, max]
+        }
+      }
       const fan = /fansclub_level[^/]*?_(\d+)\./i.exec(src)
       if (fan) {
         const n = Number.parseInt(fan[1], 10)
@@ -72,7 +90,7 @@ export function installDouyinCapture(): void {
         }
       }
     }
-    return { level, fanLevel, badges }
+    return { level, levelRange, fanLevel, badges }
   }
 
   /** 收集礼物图片（排除头像） */
@@ -121,8 +139,8 @@ export function installDouyinCapture(): void {
     if (!user) {
       return
     }
-    const { level, fanLevel, badges } = parseBadges(row)
-    emit({ type: 'chat', user, content, level, fanLevel, badges })
+    const { level, levelRange, fanLevel, badges } = parseBadges(row)
+    emit({ type: 'chat', user, content, level, levelRange, fanLevel, badges })
   }
 
   /** 系统行：进场（普通/高等级合并）、点赞 */
@@ -131,7 +149,7 @@ export function installDouyinCapture(): void {
     if (!text) {
       return
     }
-    const { level, fanLevel, badges } = parseBadges(row)
+    const { level, levelRange, fanLevel, badges } = parseBadges(row)
 
     if (text.includes(LIKE_PATTERN)) {
       const spans = Array.from(row.querySelectorAll('span'))
@@ -145,7 +163,7 @@ export function installDouyinCapture(): void {
       if (!user) {
         user = stripTail(text.split(LIKE_PATTERN)[0])
       }
-      emit({ type: 'like', user, level, fanLevel, badges })
+      emit({ type: 'like', user, level, levelRange, fanLevel, badges })
       return
     }
 
@@ -166,7 +184,7 @@ export function installDouyinCapture(): void {
         user = stripTail(text.replace(pattern, ''))
       }
       if (user) {
-        emit({ type: 'enter', user, level, fanLevel, badges })
+        emit({ type: 'enter', user, level, levelRange, fanLevel, badges })
       }
       return
     }
@@ -184,6 +202,7 @@ export function installDouyinCapture(): void {
           count: m[3] ? Number.parseInt(m[3], 10) : 1,
           imageUrls: collectImages(row),
           level,
+          levelRange,
           fanLevel,
           badges
         })

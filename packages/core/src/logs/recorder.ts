@@ -56,10 +56,12 @@ export class LogRecorder {
       .run()
   }
 
+  /** 生命周期运行日志（主页「最近运行日志」；事件通道只进实例详情-事件标签，不在此列） */
   recent(limit = 20): LogRecord[] {
     const rows = this.db
       .select()
       .from(instanceLogs)
+      .where(eq(instanceLogs.channel, 'lifecycle'))
       .orderBy(desc(instanceLogs.createdAt))
       .limit(limit)
       .all()

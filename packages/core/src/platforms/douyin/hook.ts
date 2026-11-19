@@ -280,10 +280,22 @@ export const hook: PlatformHookScript = {
 
     // ===== 事件装配（IM 与 DOM 共用去重键，后到者丢弃） =====
 
+    /** 等级/粉丝团等级 → 事件载荷片段（缺省字段不带） */
+    const levelInfo = (
+      level?: number,
+      levelRange?: [number, number],
+      fansLevel?: number
+    ): { level?: number; levelRange?: [number, number]; fansLevel?: number } => ({
+      ...(level !== undefined ? { level } : {}),
+      ...(levelRange !== undefined ? { levelRange } : {}),
+      ...(fansLevel !== undefined ? { fansLevel } : {})
+    })
+
     const publishChat = (
       user: string,
       content: string,
       level?: number,
+      levelRange?: [number, number],
       fansLevel?: number
     ): void => {
       if (!remember(`chat|${user}|${content}|${Math.floor(Date.now() / 3000)}`)) {
@@ -291,26 +303,22 @@ export const hook: PlatformHookScript = {
       }
       emit({
         kind: 'chat.message',
-        payload: {
-          user,
-          content,
-          ...(level !== undefined ? { level } : {}),
-          ...(fansLevel !== undefined ? { fansLevel } : {})
-        }
+        payload: { user, content, ...levelInfo(level, levelRange, fansLevel) }
       })
     }
 
-    const publishEnter = (user: string, level?: number, fansLevel?: number): void => {
+    const publishEnter = (
+      user: string,
+      level?: number,
+      levelRange?: [number, number],
+      fansLevel?: number
+    ): void => {
       if (!remember(`enter|${user}|${Math.floor(Date.now() / 2000)}`)) {
         return
       }
       emit({
         kind: 'viewer.joined',
-        payload: {
-          user,
-          ...(level !== undefined ? { level } : {}),
-          ...(fansLevel !== undefined ? { fansLevel } : {})
-        }
+        payload: { user, ...levelInfo(level, levelRange, fansLevel) }
       })
     }
 
@@ -318,6 +326,7 @@ export const hook: PlatformHookScript = {
       user: string,
       count?: number,
       level?: number,
+      levelRange?: [number, number],
       fansLevel?: number
     ): void => {
       if (!remember(`like|${user}|${Math.floor(Date.now() / 2000)}`)) {
@@ -328,8 +337,7 @@ export const hook: PlatformHookScript = {
         payload: {
           user,
           ...(count !== undefined && count > 0 ? { count } : {}),
-          ...(level !== undefined ? { level } : {}),
-          ...(fansLevel !== undefined ? { fansLevel } : {})
+          ...levelInfo(level, levelRange, fansLevel)
         }
       })
     }
@@ -341,6 +349,7 @@ export const hook: PlatformHookScript = {
       value?: number,
       giftId?: number,
       level?: number,
+      levelRange?: [number, number],
       fansLevel?: number
     ): void => {
       // 同一次送礼会先后到达两条相同的礼物消息（实测间隔约 2~3 秒），
@@ -364,8 +373,7 @@ export const hook: PlatformHookScript = {
           count,
           ...(value !== undefined ? { value } : {}),
           ...(giftId !== undefined ? { giftId } : {}),
-          ...(level !== undefined ? { level } : {}),
-          ...(fansLevel !== undefined ? { fansLevel } : {})
+          ...levelInfo(level, levelRange, fansLevel)
         }
       })
     }
@@ -404,16 +412,17 @@ export const hook: PlatformHookScript = {
         return
       }
       warnUnmatchedBadges('im', event.user.nickname, event.user.badges)
+      const u = event.user
       switch (event.type) {
         case 'chat':
-          publishChat(event.user.nickname, event.content, event.user.level, event.user.fanLevel)
+          publishChat(u.nickname, event.content, u.level, u.levelRange, u.fanLevel)
           break
         case 'enter':
           // 普通进场与高等级进场合并为一条
-          publishEnter(event.user.nickname, event.user.level, event.user.fanLevel)
+          publishEnter(u.nickname, u.level, u.levelRange, u.fanLevel)
           break
         case 'like':
-          publishLike(event.user.nickname, event.count, event.user.level, event.user.fanLevel)
+          publishLike(u.nickname, event.count, u.level, u.levelRange, u.fanLevel)
           break
         case 'gift': {
           // giftId 字段号尚待礼物样本校准：图鉴命中取准确名称/价值；
@@ -421,16 +430,17 @@ export const hook: PlatformHookScript = {
           const info = event.giftId !== undefined ? catalog.getById(event.giftId) : undefined
           const name = info?.name ?? event.giftName ?? '礼物'
           console.log(
-            `[douyin] 礼物消息 im: user=${event.user.nickname} giftId=${event.giftId ?? '—'} name=${name} count=${event.count} 图鉴=${info ? `${info.name}/${info.value}钻` : '未命中'}`
+            `[douyin] 礼物消息 im: user=${u.nickname} giftId=${event.giftId ?? '—'} name=${name} count=${event.count} 图鉴=${info ? `${info.name}/${info.value}钻` : '未命中'}`
           )
           publishGift(
-            event.user.nickname,
+            u.nickname,
             name,
             event.count,
             info?.value,
             info?.id ?? event.giftId,
-            event.user.level,
-            event.user.fanLevel
+            u.level,
+            u.levelRange,
+            u.fanLevel
           )
           break
         }
@@ -443,13 +453,13 @@ export const hook: PlatformHookScript = {
       warnUnmatchedBadges('dom', raw.user, raw.badges)
       switch (raw.type) {
         case 'chat':
-          publishChat(raw.user, raw.content ?? '', raw.level, raw.fanLevel)
+          publishChat(raw.user, raw.content ?? '', raw.level, raw.levelRange, raw.fanLevel)
           break
         case 'enter':
-          publishEnter(raw.user, raw.level, raw.fanLevel)
+          publishEnter(raw.user, raw.level, raw.levelRange, raw.fanLevel)
           break
         case 'like':
-          publishLike(raw.user, raw.count, raw.level, raw.fanLevel)
+          publishLike(raw.user, raw.count, raw.level, raw.levelRange, raw.fanLevel)
           break
         case 'gift': {
           const count = raw.count ?? 1
@@ -467,6 +477,7 @@ export const hook: PlatformHookScript = {
               resolved.value,
               resolved.giftId,
               raw.level,
+              raw.levelRange,
               raw.fanLevel
             )
           })

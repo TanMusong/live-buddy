@@ -39,6 +39,29 @@ const refreshMin = ref(1)
 const tab = ref<'config' | 'events' | 'logs'>('config')
 const logs = ref<LogRecord[]>([])
 const eventLogs = ref<LogRecord[]>([])
+/** 事件功能筛选（选项常驻，与功能是否开启无关） */
+type EventFilter = 'all' | 'welcome' | 'like' | 'giftThanks' | 'dialogue'
+const eventFilter = ref<EventFilter>('all')
+const eventFilterOptions: { value: EventFilter; label: string }[] = [
+  { value: 'all', label: '全部' },
+  { value: 'welcome', label: '欢迎' },
+  { value: 'like', label: '点赞' },
+  { value: 'giftThanks', label: '感谢礼物' },
+  { value: 'dialogue', label: '对话' }
+]
+const eventFilterPrefix: Record<Exclude<EventFilter, 'all'>, string> = {
+  welcome: '【进入事件】',
+  like: '【点赞事件】',
+  giftThanks: '【礼物事件】',
+  dialogue: '【对话事件】'
+}
+const filteredEvents = computed(() => {
+  if (eventFilter.value === 'all') {
+    return eventLogs.value
+  }
+  const prefix = eventFilterPrefix[eventFilter.value]
+  return eventLogs.value.filter((log) => log.message.startsWith(prefix))
+})
 const loginVisible = ref(false)
 
 const sections = [
@@ -695,17 +718,32 @@ async function removeInstance(): Promise<void> {
     </div>
 
     <div v-if="tab === 'events'" class="settings-card log-card">
-      <div v-if="eventLogs.length === 0" class="card-body">
+      <div class="event-filter">
+        <button
+          v-for="opt in eventFilterOptions"
+          :key="opt.value"
+          class="filter-chip"
+          :class="{ active: eventFilter === opt.value }"
+          @click="eventFilter = opt.value"
+        >
+          {{ opt.label }}
+        </button>
+      </div>
+      <div v-if="filteredEvents.length === 0" class="card-body">
         <div class="setting-row">
           <div class="setting-copy">
             <div class="setting-desc">
-              暂无事件：开启欢迎 / 点赞 / 感谢礼物 / 对话等功能后，捕获到的事件会显示在这里
+              {{
+                eventLogs.length === 0
+                  ? '暂无事件：开启欢迎 / 点赞 / 感谢礼物 / 对话等功能后，捕获到的事件会显示在这里'
+                  : '该功能暂无事件'
+              }}
             </div>
           </div>
         </div>
       </div>
       <div v-else class="card-body">
-        <div v-for="log in eventLogs" :key="log.id" class="log-line" :title="log.message">
+        <div v-for="log in filteredEvents" :key="log.id" class="log-line" :title="log.message">
           <i class="fa-solid" :class="eventIcon(log.message)"></i>
           <span class="log-time">{{ formatTime(log.createdAt) }}</span>
           <span class="log-text">{{ log.message }}</span>

@@ -313,6 +313,36 @@ textarea.field {
   color: #d8dae3;
 }
 
+/* 事件功能筛选（列表上方，选项常驻） */
+.event-filter {
+  display: flex;
+  flex: none;
+  gap: 6px;
+  padding: 10px 2px 6px;
+  border-bottom: 1px solid #282b34;
+}
+
+.filter-chip {
+  border: 1px solid var(--lb-border);
+  background: #20222b;
+  color: #a9adbb;
+  font-size: 11px;
+  font-family: inherit;
+  border-radius: 20px;
+  padding: 4px 12px;
+  cursor: pointer;
+}
+
+.filter-chip:hover {
+  color: var(--lb-text);
+}
+
+.filter-chip.active {
+  background: var(--lb-accent-soft);
+  border-color: var(--lb-accent);
+  color: #c9c1ff;
+}
+
 /* 事件/日志标签页：占满可视高度，列表区内部滚动（页面不滚） */
 .instance-page.fill-mode {
   display: flex;

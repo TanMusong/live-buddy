@@ -37,11 +37,29 @@ export interface LiveEventPayloadMap {
   'login.failed': { reason: string }
   'login.expired': Record<string, never>
   /** 与弹幕聊天消息 */
-  'chat.message': { user: string; content: string; level?: number; fansLevel?: number }
+  'chat.message': {
+    user: string
+    content: string
+    level?: number
+    /** 等级段（精确等级被隐藏时的区间） */
+    levelRange?: [number, number]
+    fansLevel?: number
+  }
   /** 观众进入直播间（普通/高等级进场合并为一条，level 供等级判断） */
-  'viewer.joined': { user: string; level?: number; fansLevel?: number }
+  'viewer.joined': {
+    user: string
+    level?: number
+    levelRange?: [number, number]
+    fansLevel?: number
+  }
   /** 观众点赞（count 为本次点赞次数） */
-  'like.received': { user: string; count?: number; level?: number; fansLevel?: number }
+  'like.received': {
+    user: string
+    count?: number
+    level?: number
+    levelRange?: [number, number]
+    fansLevel?: number
+  }
   'gift.received': {
     user: string
     giftName: string
@@ -50,6 +68,7 @@ export interface LiveEventPayloadMap {
     value?: number
     giftId?: number
     level?: number
+    levelRange?: [number, number]
     fansLevel?: number
   }
   'automation.executed': { handler: string; action: string }

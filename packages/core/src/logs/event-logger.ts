@@ -51,24 +51,31 @@ export class EventLogger {
   }
 }
 
-function levelPart(value: number | undefined): string {
-  return value === undefined ? '—' : String(value)
+/** 等级展示：精确值优先；隐藏等级时用等级段（如 45-49）；都没有则 — */
+function levelPart(value: number | undefined, range?: [number, number]): string {
+  if (value !== undefined) {
+    return String(value)
+  }
+  if (range) {
+    return `${range[0]}-${range[1]}`
+  }
+  return '—'
 }
 
 function formatEvent(event: LiveEvent, label: string): string {
   switch (event.kind) {
     case 'viewer.joined':
-      return `【${label}】用户: ${event.payload.user}, 等级: ${levelPart(event.payload.level)}, 粉丝团等级: ${levelPart(event.payload.fansLevel)}`
+      return `【${label}】用户: ${event.payload.user}, 等级: ${levelPart(event.payload.level, event.payload.levelRange)}, 粉丝团等级: ${levelPart(event.payload.fansLevel)}`
     case 'like.received': {
       const count = event.payload.count !== undefined ? `, 点赞次数: ${event.payload.count}` : ''
-      return `【${label}】用户: ${event.payload.user}, 等级: ${levelPart(event.payload.level)}, 粉丝团等级: ${levelPart(event.payload.fansLevel)}${count}`
+      return `【${label}】用户: ${event.payload.user}, 等级: ${levelPart(event.payload.level, event.payload.levelRange)}, 粉丝团等级: ${levelPart(event.payload.fansLevel)}${count}`
     }
     case 'gift.received': {
       const value = event.payload.value !== undefined ? `, 价值: ${event.payload.value}钻` : ''
-      return `【${label}】用户: ${event.payload.user}, 等级: ${levelPart(event.payload.level)}, 粉丝团等级: ${levelPart(event.payload.fansLevel)}, 礼物: ${event.payload.giftName}, 数量: ${event.payload.count}${value}`
+      return `【${label}】用户: ${event.payload.user}, 等级: ${levelPart(event.payload.level, event.payload.levelRange)}, 粉丝团等级: ${levelPart(event.payload.fansLevel)}, 礼物: ${event.payload.giftName}, 数量: ${event.payload.count}${value}`
     }
     case 'chat.message':
-      return `【${label}】用户: ${event.payload.user}, 等级: ${levelPart(event.payload.level)}, 粉丝团等级: ${levelPart(event.payload.fansLevel)}, 内容: ${event.payload.content}`
+      return `【${label}】用户: ${event.payload.user}, 等级: ${levelPart(event.payload.level, event.payload.levelRange)}, 粉丝团等级: ${levelPart(event.payload.fansLevel)}, 内容: ${event.payload.content}`
     default:
       return ''
   }
