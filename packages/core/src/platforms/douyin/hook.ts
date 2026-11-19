@@ -23,6 +23,12 @@ import { installDouyinCapture, type RawCapture } from './inject'
 const OFFLINE_MARKERS = ['直播已结束', '已结束直播', '主播已下播', '未开播', '暂未开播', '主播不在']
 const LIVE_MARKERS = ['正在直播', '直播中']
 
+/**
+ * 强结束标记（页面结束文案/房间结束广播）：命中即可判定下播。
+ * 只用这些做「覆盖进房缓存」的判定——「未开播」等弱词可能出现在弹幕里。
+ */
+const STREAM_END_MARKERS = ['直播已结束', '已结束直播', '主播已下播', '下播了']
+
 /** 同一次送礼的重复礼物消息去重窗口（实测成对消息间隔约 2~3 秒） */
 const GIFT_DEDUP_WINDOW_MS = 5000
 
@@ -212,14 +218,23 @@ export const hook: PlatformHookScript = {
   },
 
   async detectLiveStatus(page: Page): Promise<LiveStatus> {
-    // 优先用页面自身 room/web/enter 响应判定（request 数据，比文本标记可靠）
     const signal = enterSignals.get(page)
+    // 页面强结束标记最优先：进房响应缓存是页面加载时的旧值，下播后不会自更新，
+    // 结束文案才是最新证据（消息流结束标记命中时缓存已被改写为 4）
+    const text = await page.evaluate(() => (document.body?.innerText ?? '').slice(0, 4000))
+    if (STREAM_END_MARKERS.some((m) => text.includes(m))) {
+      if (signal?.roomStatus !== 4) {
+        console.warn(
+          `[douyin] 开播检测: DOM 结束标记命中，覆盖进房缓存状态=${signal?.roomStatus ?? '无'}`
+        )
+      }
+      return 'offline'
+    }
     const byRequest = mapRoomStatus(signal?.roomStatus)
     if (byRequest) {
       return byRequest
     }
-    // DOM 兜底：enter 响应未捕获 / 状态取值未覆盖（如下播后页面已切换、状态字段待补充）
-    const text = await page.evaluate(() => (document.body?.innerText ?? '').slice(0, 4000))
+    // DOM 兜底：enter 响应未捕获 / 状态取值未覆盖
     if (OFFLINE_MARKERS.some((m) => text.includes(m))) {
       return 'offline'
     }
@@ -375,6 +390,19 @@ export const hook: PlatformHookScript = {
     }
 
     const onImEvent = (event: ImEvent): void => {
+      if (event.type === 'roomNotice') {
+        // 房间广播：留日志（结束/欢迎等通知）；命中结束标记即判定下播
+        console.log(`[douyin] 房间消息: ${event.text}`)
+        if (STREAM_END_MARKERS.some((m) => event.text.includes(m))) {
+          console.warn(`[douyin] 消息流结束标记命中，判定直播结束: ${event.text}`)
+          enterSignals.set(page, {
+            ...(enterSignals.get(page) ?? {}),
+            roomStatus: 4,
+            hasStreamUrl: false
+          })
+        }
+        return
+      }
       warnUnmatchedBadges('im', event.user.nickname, event.user.badges)
       switch (event.type) {
         case 'chat':

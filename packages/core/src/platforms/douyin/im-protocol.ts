@@ -42,6 +42,8 @@ export type ImEvent =
       giftName?: string
       count: number
     }
+  /** 房间广播文本（欢迎/结束等通知） */
+  | { type: 'roomNotice'; msgId: string; text: string }
 
 // ===== protobuf 线格式基础 =====
 
@@ -283,11 +285,22 @@ function decodeGift(payload: Buffer): ImEvent | null {
 
 // ===== 批量入口 =====
 
+/** 房间广播文本（WebcastRoomMessage）：#2 为通知文本（如欢迎语/结束通知） */
+function decodeRoomNotice(payload: Buffer): ImEvent | null {
+  const fields = readFields(payload)
+  const text = stringOf(fields.find((f) => f.field === 2))?.trim()
+  if (!text) {
+    return null
+  }
+  return { type: 'roomNotice', msgId: decodeCommon(payload).msgId, text }
+}
+
 const DECODERS: Record<string, (payload: Buffer) => ImEvent | null> = {
   WebcastChatMessage: decodeChat,
   WebcastMemberMessage: decodeMember,
   WebcastLikeMessage: decodeLike,
-  WebcastGiftMessage: decodeGift
+  WebcastGiftMessage: decodeGift,
+  WebcastRoomMessage: decodeRoomNotice
 }
 
 /** 解析一次 im/fetch 响应中的全部消息；单条失败跳过，不影响其他消息 */
@@ -312,7 +325,11 @@ export function parseImBatch(buf: Buffer): ImEvent[] {
         continue
       }
       const event = decoder(payload)
-      if (event && event.user.nickname) {
+      if (event?.type === 'roomNotice') {
+        if (event.text) {
+          events.push(event)
+        }
+      } else if (event && event.user.nickname) {
         events.push(event)
       }
       if (type === 'WebcastGiftMessage') {
@@ -321,7 +338,7 @@ export function parseImBatch(buf: Buffer): ImEvent[] {
         console.warn(
           `[douyin] 礼物消息结构: ${describeFields(payload)} HEX=${payload.toString('hex')}`
         )
-        if (!event || !event.user.nickname) {
+        if (!event || event.type === 'roomNotice' || !event.user.nickname) {
           console.warn('[douyin] WebcastGiftMessage 未产出事件')
         }
       }
