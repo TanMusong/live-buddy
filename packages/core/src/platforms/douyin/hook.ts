@@ -23,6 +23,9 @@ import { installDouyinCapture, type RawCapture } from './inject'
 const OFFLINE_MARKERS = ['直播已结束', '已结束直播', '主播已下播', '未开播', '暂未开播', '主播不在']
 const LIVE_MARKERS = ['正在直播', '直播中']
 
+/** 同一次送礼的重复礼物消息去重窗口（实测成对消息间隔约 2~3 秒） */
+const GIFT_DEDUP_WINDOW_MS = 5000
+
 /** 每个页面的礼物图鉴（响应监听只挂一次） */
 /** 礼物图鉴（进程内共享：任一页面抓到 gift/list 即全体受益；响应监听每页只挂一次） */
 const sharedCatalog = new GiftCatalog()
@@ -187,6 +190,8 @@ export const hook: PlatformHookScript = {
     const catalog = getCatalog(page)
     const recentKeys = new Set<string>()
     const recentOrder: string[] = []
+    /** 礼物去重：key → 最近出现时间（滑动窗口） */
+    const recentGifts = new Map<string, number>()
 
     const remember = (key: string): boolean => {
       if (recentKeys.has(key)) {
@@ -268,9 +273,19 @@ export const hook: PlatformHookScript = {
       level?: number,
       fansLevel?: number
     ): void => {
-      if (!remember(`gift|${user}|${giftName}|${count}|${Math.floor(Date.now() / 3000)}`)) {
+      // 同一次送礼会先后到达两条相同的礼物消息（实测间隔约 2~3 秒），
+      // 分桶去重会被时间边界漏过——改用滑动时间窗按 用户+礼物+数量 去重
+      const key = `gift|${user}|${giftId ?? giftName}|${count}`
+      const now = Date.now()
+      for (const [k, ts] of recentGifts) {
+        if (now - ts > GIFT_DEDUP_WINDOW_MS) {
+          recentGifts.delete(k)
+        }
+      }
+      if (recentGifts.has(key)) {
         return
       }
+      recentGifts.set(key, now)
       emit({
         kind: 'gift.received',
         payload: {
