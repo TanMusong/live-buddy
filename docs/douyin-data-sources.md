@@ -34,6 +34,8 @@
 
 ## 3. 关键约束与坑（已实证）
 
+- **直播间可能无数据**：给定的测试房间可能本身没有消息/礼物/进入事件；捕获管道经必要测试（双房间对比、隔离复现、探针）验证后仍为空时，应怀疑房间无数据可用，而非管道故障
+
 - **浏览器指纹**：Playwright 默认 HeadlessChrome UA 会让 `im/fetch` 降级为空流、聊天列表不渲染——必须常规 Chrome 指纹（已在 `BrowserInstanceManager` 默认上下文）
 - **im/fetch 空响应**：`{"data":[]}` JSON（27B）或 0 字节；有消息时为 protobuf 二进制
 - **实时消息走 WebSocket**：进房后 im/fetch 只返回历史批，持续更新经 `webcast/im/push/v2` WS 推送（Playwright `page.on('websocket')` 被动观察）；帧为未压缩 PushFrame，#8 payload 需 gunzip 后按 Messages 解析。订阅必须在导航**之前**挂上，否则错过历史批（`platforms/douyin/hook.ts` 已按此接线）
