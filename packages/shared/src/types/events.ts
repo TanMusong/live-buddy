@@ -36,10 +36,12 @@ export interface LiveEventPayloadMap {
   'login.succeeded': { username: string }
   'login.failed': { reason: string }
   'login.expired': Record<string, never>
-  'chat.message': { user: string; content: string; level?: number }
+  /** 与弹幕聊天消息 */
+  'chat.message': { user: string; content: string; level?: number; fansLevel?: number }
   /** 观众进入直播间（普通/高等级进场合并为一条，level 供等级判断） */
-  'viewer.joined': { user: string; level?: number }
-  'like.received': { user: string; count?: number }
+  'viewer.joined': { user: string; level?: number; fansLevel?: number }
+  /** 观众点赞（count 为本次点赞次数） */
+  'like.received': { user: string; count?: number; level?: number; fansLevel?: number }
   'gift.received': {
     user: string
     giftName: string
@@ -47,6 +49,8 @@ export interface LiveEventPayloadMap {
     /** 钻石价值（礼物图鉴解析） */
     value?: number
     giftId?: number
+    level?: number
+    fansLevel?: number
   }
   'automation.executed': { handler: string; action: string }
   error: { message: string }

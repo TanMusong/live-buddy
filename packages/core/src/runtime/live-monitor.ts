@@ -1,4 +1,5 @@
 import type { Page } from 'playwright'
+import type { LiveEvent } from '@livebuddy/shared'
 import type { BrowserInstanceManager } from '../browser/manager'
 import type { LiveEventBus } from '../events/bus'
 import type { MonitorInstanceManager } from '../instances/manager'
@@ -20,12 +21,13 @@ const STATUS_POLL_INTERVAL_MS = 30_000
 export class LiveMonitor {
   private readonly timers = new Map<string, ReturnType<typeof setInterval>>()
   private readonly pages = new Map<string, Page>()
+  private readonly unsubscribes = new Map<string, () => void>()
 
   constructor(
     private readonly instances: MonitorInstanceManager,
     private readonly browsers: BrowserInstanceManager,
     private readonly platforms: PlatformRegistry,
-    events: LiveEventBus
+    private readonly events: LiveEventBus
   ) {
     events.on('instance.status_changed', (event) => {
       if (event.kind !== 'instance.status_changed') {
@@ -66,6 +68,8 @@ export class LiveMonitor {
       clearInterval(timer)
     }
     this.timers.delete(instanceId)
+    this.unsubscribes.get(instanceId)?.()
+    this.unsubscribes.delete(instanceId)
     this.pages.delete(instanceId)
   }
 
@@ -111,6 +115,19 @@ export class LiveMonitor {
     const pages = context.pages()
     const page = pages[0] ?? (await context.newPage())
     const pack = this.platforms.get(platform)
+    // 先订阅再进房：im/fetch 历史批在页面加载期就返回，订阅晚于导航会错过
+    this.unsubscribes.get(instanceId)?.()
+    this.unsubscribes.set(
+      instanceId,
+      await pack.hook.subscribeMessages(page, (platformEvent) => {
+        this.events.emit({
+          kind: platformEvent.kind,
+          instanceId,
+          timestamp: Date.now(),
+          payload: platformEvent.payload
+        } as LiveEvent)
+      })
+    )
     await pack.hook.openRoom(page, roomUrl)
     this.pages.set(instanceId, page)
     return page

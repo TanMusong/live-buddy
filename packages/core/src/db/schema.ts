@@ -1,5 +1,5 @@
 import { sqliteTable, integer, text } from 'drizzle-orm/sqlite-core'
-import type { InstanceRunStatus, LiveStatus, LogLevel } from '@livebuddy/shared'
+import type { InstanceRunStatus, LiveStatus, LogChannel, LogLevel } from '@livebuddy/shared'
 
 /** 程序设置（与平台无关）：单行存储，value 为 AppSettings JSON */
 export const appSettings = sqliteTable('app_settings', {
@@ -36,6 +36,8 @@ export const instanceLogs = sqliteTable('instance_logs', {
     .notNull()
     .references(() => instances.id, { onDelete: 'cascade' }),
   level: text('level').$type<LogLevel>().notNull().default('info'),
+  /** 日志通道：lifecycle=生命周期日志；event=启用功能捕获到的事件 */
+  channel: text('channel').$type<LogChannel>().notNull().default('lifecycle'),
   message: text('message').notNull(),
   createdAt: text('created_at').notNull()
 })

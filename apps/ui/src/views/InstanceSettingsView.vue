@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { AppSettings, LogRecord, MonitorInstance, PromptTemplate } from '@livebuddy/shared'
@@ -10,6 +10,7 @@ import {
   type DouyinPlatformConfig
 } from '@livebuddy/shared'
 import { api } from '@/api/client'
+import { onLiveEvent } from '@/api/ws'
 import { useAppStore } from '@/stores/app'
 import { useLoginStore } from '@/stores/login'
 import { openRoom, roomLabel } from '@/utils/room'
@@ -34,9 +35,10 @@ const saving = ref(false)
 const nameInput = ref('')
 /** 基础设置中可编辑的刷新间隔（保存时写回实例） */
 const refreshIntervalSec = ref(30)
-/** 标题下横向标签：配置（自动化设置）/ 日志 */
-const tab = ref<'config' | 'logs'>('config')
+/** 标题下横向标签：配置（自动化设置）/ 事件（启用功能捕获）/ 日志 */
+const tab = ref<'config' | 'events' | 'logs'>('config')
 const logs = ref<LogRecord[]>([])
+const eventLogs = ref<LogRecord[]>([])
 const loginVisible = ref(false)
 
 const sections = [
@@ -142,11 +144,38 @@ async function loadLogs(): Promise<void> {
     return
   }
   try {
-    logs.value = await api.listInstanceLogs(instance.value.id)
+    logs.value = await api.listInstanceLogs(instance.value.id, 50, 'lifecycle')
   } catch (e) {
     ElMessage.error(e instanceof Error ? e.message : String(e))
   }
 }
+
+/** 事件标签：已开启功能捕获到的事件日志 */
+async function loadEvents(): Promise<void> {
+  if (!instance.value) {
+    return
+  }
+  try {
+    eventLogs.value = await api.listInstanceLogs(instance.value.id, 100, 'event')
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : String(e))
+  }
+}
+
+/** 捕获事件实时进事件标签（仅当前实例、事件标签激活时刷新） */
+const stopLiveEvents = onLiveEvent((event) => {
+  if (
+    tab.value === 'events' &&
+    event.instanceId === instance.value?.id &&
+    (event.kind === 'viewer.joined' ||
+      event.kind === 'like.received' ||
+      event.kind === 'gift.received' ||
+      event.kind === 'chat.message')
+  ) {
+    void loadEvents()
+  }
+})
+onUnmounted(() => stopLiveEvents())
 
 /** 兼容旧配置（personality/prompt 字段已被 promptTemplateId 取代） */
 function normalizeConfig(raw: DouyinPlatformConfig | null): DouyinPlatformConfig {
@@ -227,12 +256,14 @@ function switchSection(id: SectionId): void {
   active.value = id
 }
 
-function switchTab(next: 'config' | 'logs'): void {
+function switchTab(next: 'config' | 'events' | 'logs'): void {
   if (next === tab.value) {
     return
   }
   tab.value = next
-  if (next === 'logs') {
+  if (next === 'events') {
+    void loadEvents()
+  } else if (next === 'logs') {
     void loadLogs()
   }
 }
@@ -352,6 +383,13 @@ async function removeInstance(): Promise<void> {
         @click="switchTab('config')"
       >
         配置
+      </button>
+      <button
+        class="instance-tab"
+        :class="{ active: tab === 'events' }"
+        @click="switchTab('events')"
+      >
+        事件
       </button>
       <button class="instance-tab" :class="{ active: tab === 'logs' }" @click="switchTab('logs')">
         日志
@@ -617,6 +655,26 @@ async function removeInstance(): Promise<void> {
           </div>
         </template>
       </section>
+    </div>
+
+    <div v-if="tab === 'events'" class="settings-card">
+      <div v-if="eventLogs.length === 0" class="card-body">
+        <div class="setting-row">
+          <div class="setting-copy">
+            <div class="setting-desc">
+              暂无事件：开启欢迎 / 点赞 / 感谢礼物 / 对话等功能后，捕获到的事件会显示在这里
+            </div>
+          </div>
+        </div>
+      </div>
+      <div v-else class="card-body">
+        <div v-for="log in eventLogs" :key="log.id" class="setting-row">
+          <div class="setting-copy">
+            <div class="setting-title">{{ log.message }}</div>
+            <div class="setting-desc">{{ formatTime(log.createdAt) }}</div>
+          </div>
+        </div>
+      </div>
     </div>
 
     <div v-if="tab === 'logs'" class="settings-card">

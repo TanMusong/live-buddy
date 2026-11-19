@@ -65,8 +65,10 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(patch)
     }),
-  listInstanceLogs: (id: string, limit = 50) =>
-    request<LogRecord[]>(`/api/instances/${id}/logs?limit=${limit}`),
+  listInstanceLogs: (id: string, limit = 50, channel?: 'lifecycle' | 'event') =>
+    request<LogRecord[]>(
+      `/api/instances/${id}/logs?limit=${limit}${channel ? `&channel=${channel}` : ''}`
+    ),
   getInstanceConfig: (id: string) =>
     request<{ platform: string; config: PlatformConfig | null }>(`/api/instances/${id}/config`),
   updateInstanceConfig: (id: string, config: PlatformConfig) =>

@@ -7,6 +7,7 @@ import { createDb, type Db } from './db'
 import { LiveEventBus } from './events/bus'
 import { MonitorInstanceManager } from './instances/manager'
 import { LogRecorder } from './logs/recorder'
+import { EventLogger } from './logs/event-logger'
 import { LoginService } from './login/service'
 import { ensureAppPaths, resolveAppPaths, type AppPaths } from './paths'
 import { douyinPack } from './platforms/douyin'
@@ -28,6 +29,8 @@ export interface Core {
   scripts: InstanceScriptRuntime
   login: LoginService
   logs: LogRecorder
+  /** 事件日志器：已开启功能的捕获事件落 event 日志通道 */
+  eventLogger: EventLogger
   settings: SettingsManager
   ai: AiClient
   /** 运行时配置同步：执行过程读取最新配置的统一入口 */
@@ -70,6 +73,7 @@ export function createCore(options: CreateCoreOptions = {}): Core {
   // 执行过程统一经 RuntimeConfigCache 读最新配置（D14）：保存即生效，无需重启实例
   const ai = new AiClient(() => runtimeConfig.getAppSettings())
   const liveMonitor = new LiveMonitor(instances, browsers, platforms, events)
+  const eventLogger = new EventLogger(logs, runtimeConfig, events)
   const avatars = new AvatarService(instances, browsers, paths.avatarsDir, events)
 
   return {
@@ -84,6 +88,7 @@ export function createCore(options: CreateCoreOptions = {}): Core {
     scripts,
     login,
     logs,
+    eventLogger,
     settings,
     ai,
     runtimeConfig,
@@ -112,6 +117,7 @@ export * from './scripts/runtime'
 export * from './login/flow'
 export * from './login/service'
 export * from './logs/recorder'
+export * from './logs/event-logger'
 export * from './settings/manager'
 export * from './runtime/config-cache'
 export * from './runtime/live-monitor'

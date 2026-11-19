@@ -217,12 +217,17 @@ function registerRoutes(app: FastifyInstance): void {
     return app.core.instances.setRunStatus(id, 'running')
   })
 
-  /** 当前实例的运行日志（实例设置页-日志标签） */
+  /** 当前实例的运行日志（实例设置页-日志/事件标签） */
   app.get('/api/instances/:id/logs', async (req) => {
     const { id } = req.params as { id: string }
-    const { limit } = req.query as { limit?: string }
+    const { limit, channel } = req.query as { limit?: string; channel?: string }
     const parsed = limit ? Number.parseInt(limit, 10) : 50
-    return app.core.logs.recentByInstance(id, Number.isFinite(parsed) ? Math.min(parsed, 200) : 50)
+    const logChannel = channel === 'event' || channel === 'lifecycle' ? channel : undefined
+    return app.core.logs.recentByInstance(
+      id,
+      Number.isFinite(parsed) ? Math.min(parsed, 200) : 50,
+      logChannel
+    )
   })
 
   // WebSocket：向前端实时推送统一事件（登录二维码/扫码结果、状态变化、直播间事件等）

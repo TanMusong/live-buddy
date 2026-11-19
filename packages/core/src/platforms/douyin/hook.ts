@@ -1,9 +1,9 @@
-import type { Page, Response } from 'playwright'
+import type { Page, Response, WebSocket } from 'playwright'
 import type { LiveStatus } from '@livebuddy/shared'
 import type { PlatformEventEmitter, PlatformHookScript } from '../types'
 import { unmatchedBadges } from './badges'
 import { GiftCatalog, type GiftResolution } from './gift-catalog'
-import { parseImBatch, type ImEvent } from './im-protocol'
+import { parseImBatch, parseWsPushFrame, type ImEvent } from './im-protocol'
 import { installDouyinCapture, type RawCapture } from './inject'
 
 /**
@@ -198,33 +198,57 @@ export const hook: PlatformHookScript = {
 
     // ===== 事件装配（IM 与 DOM 共用去重键，后到者丢弃） =====
 
-    const publishChat = (user: string, content: string, level?: number): void => {
+    const publishChat = (
+      user: string,
+      content: string,
+      level?: number,
+      fansLevel?: number
+    ): void => {
       if (!remember(`chat|${user}|${content}|${Math.floor(Date.now() / 3000)}`)) {
         return
       }
       emit({
         kind: 'chat.message',
-        payload: { user, content, ...(level !== undefined ? { level } : {}) }
+        payload: {
+          user,
+          content,
+          ...(level !== undefined ? { level } : {}),
+          ...(fansLevel !== undefined ? { fansLevel } : {})
+        }
       })
     }
 
-    const publishEnter = (user: string, level?: number): void => {
+    const publishEnter = (user: string, level?: number, fansLevel?: number): void => {
       if (!remember(`enter|${user}|${Math.floor(Date.now() / 2000)}`)) {
         return
       }
       emit({
         kind: 'viewer.joined',
-        payload: { user, ...(level !== undefined ? { level } : {}) }
+        payload: {
+          user,
+          ...(level !== undefined ? { level } : {}),
+          ...(fansLevel !== undefined ? { fansLevel } : {})
+        }
       })
     }
 
-    const publishLike = (user: string, count?: number): void => {
+    const publishLike = (
+      user: string,
+      count?: number,
+      level?: number,
+      fansLevel?: number
+    ): void => {
       if (!remember(`like|${user}|${Math.floor(Date.now() / 2000)}`)) {
         return
       }
       emit({
         kind: 'like.received',
-        payload: { user, ...(count !== undefined && count > 0 ? { count } : {}) }
+        payload: {
+          user,
+          ...(count !== undefined && count > 0 ? { count } : {}),
+          ...(level !== undefined ? { level } : {}),
+          ...(fansLevel !== undefined ? { fansLevel } : {})
+        }
       })
     }
 
@@ -233,7 +257,9 @@ export const hook: PlatformHookScript = {
       giftName: string,
       count: number,
       value?: number,
-      giftId?: number
+      giftId?: number,
+      level?: number,
+      fansLevel?: number
     ): void => {
       if (!remember(`gift|${user}|${giftName}|${count}|${Math.floor(Date.now() / 3000)}`)) {
         return
@@ -245,7 +271,9 @@ export const hook: PlatformHookScript = {
           giftName,
           count,
           ...(value !== undefined ? { value } : {}),
-          ...(giftId !== undefined ? { giftId } : {})
+          ...(giftId !== undefined ? { giftId } : {}),
+          ...(level !== undefined ? { level } : {}),
+          ...(fansLevel !== undefined ? { fansLevel } : {})
         }
       })
     }
@@ -273,20 +301,28 @@ export const hook: PlatformHookScript = {
       warnUnmatchedBadges('im', event.user.nickname, event.user.badges)
       switch (event.type) {
         case 'chat':
-          publishChat(event.user.nickname, event.content, event.user.level)
+          publishChat(event.user.nickname, event.content, event.user.level, event.user.fanLevel)
           break
         case 'enter':
           // 普通进场与高等级进场合并为一条
-          publishEnter(event.user.nickname, event.user.level)
+          publishEnter(event.user.nickname, event.user.level, event.user.fanLevel)
           break
         case 'like':
-          publishLike(event.user.nickname, event.count)
+          publishLike(event.user.nickname, event.count, event.user.level, event.user.fanLevel)
           break
         case 'gift': {
           // giftId 字段号尚待礼物样本校准：图鉴校验通过才采用，否则走 DOM 兜底
           const info = event.giftId !== undefined ? catalog.getById(event.giftId) : undefined
           if (info) {
-            publishGift(event.user.nickname, info.name, event.count, info.value, info.id)
+            publishGift(
+              event.user.nickname,
+              info.name,
+              event.count,
+              info.value,
+              info.id,
+              event.user.level,
+              event.user.fanLevel
+            )
           }
           break
         }
@@ -299,13 +335,13 @@ export const hook: PlatformHookScript = {
       warnUnmatchedBadges('dom', raw.user, raw.badges)
       switch (raw.type) {
         case 'chat':
-          publishChat(raw.user, raw.content ?? '', raw.level)
+          publishChat(raw.user, raw.content ?? '', raw.level, raw.fanLevel)
           break
         case 'enter':
-          publishEnter(raw.user, raw.level)
+          publishEnter(raw.user, raw.level, raw.fanLevel)
           break
         case 'like':
-          publishLike(raw.user, raw.count)
+          publishLike(raw.user, raw.count, raw.level, raw.fanLevel)
           break
         case 'gift': {
           const count = raw.count ?? 1
@@ -318,12 +354,34 @@ export const hook: PlatformHookScript = {
               resolved.name ?? raw.giftName ?? '礼物',
               count,
               resolved.value,
-              resolved.giftId
+              resolved.giftId,
+              raw.level,
+              raw.fanLevel
             )
           })
           break
         }
       }
+    }
+
+    // ===== 实时主通道：WebSocket 推送（webcast/im/push/v2，PushFrame#8=gzip Messages） =====
+    // im/fetch 只在进房时给历史批，实时消息走 WS——两条通道共用 onImEvent 解析
+
+    let stopped = false
+    const onWsFrame = (frame: { payload: Buffer | string }): void => {
+      if (stopped) {
+        return
+      }
+      const raw = frameToBuffer(frame)
+      if (!raw) {
+        return
+      }
+      for (const event of parseWsPushFrame(raw)) {
+        onImEvent(event)
+      }
+    }
+    const onWebSocket = (ws: WebSocket): void => {
+      ws.on('framereceived', onWsFrame)
     }
 
     await page
@@ -336,9 +394,12 @@ export const hook: PlatformHookScript = {
     await page.addInitScript(installDouyinCapture)
     await page.evaluate(installDouyinCapture).catch(() => undefined)
     page.on('response', onImResponse)
+    page.on('websocket', onWebSocket)
 
     return () => {
+      stopped = true
       page.off('response', onImResponse)
+      page.off('websocket', onWebSocket)
       page
         .evaluate(() => {
           const w = window as unknown as { __livebuddyStop?: () => void }
@@ -347,4 +408,25 @@ export const hook: PlatformHookScript = {
         .catch(() => undefined)
     }
   }
+}
+
+/** WS 帧负载兼容 Buffer / string / { payload } 包装 */
+function frameToBuffer(frame: unknown): Buffer | null {
+  if (typeof frame === 'string') {
+    return null
+  }
+  if (Buffer.isBuffer(frame)) {
+    return frame
+  }
+  if (frame instanceof ArrayBuffer) {
+    return Buffer.from(frame)
+  }
+  if (frame instanceof Uint8Array) {
+    return Buffer.from(frame)
+  }
+  const wrapped = (frame as { payload?: unknown } | null)?.payload
+  if (wrapped !== undefined && wrapped !== null) {
+    return frameToBuffer(wrapped)
+  }
+  return null
 }

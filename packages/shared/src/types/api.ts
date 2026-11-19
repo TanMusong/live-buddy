@@ -18,6 +18,8 @@ export interface LogRecord {
   instanceId: string
   instanceName: string
   level: 'debug' | 'info' | 'warn' | 'error'
+  /** 日志通道：lifecycle=生命周期日志；event=启用功能捕获到的事件 */
+  channel: 'lifecycle' | 'event'
   message: string
   createdAt: string
 }

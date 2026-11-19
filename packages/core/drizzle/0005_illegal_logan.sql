@@ -1,0 +1,1 @@
+ALTER TABLE `instance_logs` ADD `channel` text DEFAULT 'lifecycle' NOT NULL;

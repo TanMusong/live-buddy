@@ -35,10 +35,14 @@ export interface MonitorInstance {
 
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error'
 
+/** 日志通道：lifecycle=生命周期日志；event=启用功能捕获到的事件 */
+export type LogChannel = 'lifecycle' | 'event'
+
 export interface InstanceLogEntry {
   id: string
   instanceId: string
   level: LogLevel
+  channel: LogChannel
   message: string
   createdAt: string
 }

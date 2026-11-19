@@ -14,6 +14,7 @@
  *   尚无真实样本校准——调用侧以图鉴校验 giftId，校验不过回退 DOM 解析）
  */
 
+import { gunzipSync } from 'node:zlib'
 import { extractBadgeLevels } from './badges'
 
 export interface ImUser {
@@ -242,4 +243,30 @@ export function parseImBatch(buf: Buffer): ImEvent[] {
     }
   }
   return events
+}
+
+/**
+ * 解析 WebSocket 推送帧（`webcast/im/push/v2`）：
+ * PushFrame{ #8 payload }，payload 为 gzip 压缩的 Messages 批量（与 im/fetch 同结构）。
+ * 实时消息主要走 WS，im/fetch 只在进房时返回历史批。
+ */
+export function parseWsPushFrame(buf: Buffer): ImEvent[] {
+  let payload: Buffer | undefined
+  try {
+    payload = bytesOf(readFields(buf).find((f) => f.field === 8))
+  } catch {
+    return []
+  }
+  if (!payload || payload.length === 0) {
+    return []
+  }
+  let inner = payload
+  if (inner[0] === 0x1f && inner[1] === 0x8b) {
+    try {
+      inner = gunzipSync(inner)
+    } catch {
+      return []
+    }
+  }
+  return parseImBatch(inner)
 }

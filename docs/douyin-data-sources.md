@@ -17,18 +17,26 @@
 
 ## 2. 其他已验证数据源
 
-| 请求                                        | 内容                                                                                          | 用途                                         |
-| ------------------------------------------- | --------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| `/webcast/gift/list/`                       | JSON，约 4MB：`data.pages[].gifts[]`，含 `id/name/describe/diamond_count/image.uri/asset_ids` | 礼物图鉴（名称/钻石价值/图片哈希解析）       |
-| `/webcast/gift/exhibition/home\|rare`       | 点亮的礼物集合 `*.gift{gift_id,name,image,diamond_count}`                                     | 礼物图鉴补充                                 |
-| `/webcast/assets/effects/`                  | JSON，约 4MB：动效资产（`{id,name,resource_uri,resource_url}`）                               | 皮肤/特效资产名（如「一起送烟花-腾飞烟花」） |
-| `/webcast/im/fetch/`                        | **protobuf** 消息流（`resp_content_type=protobuf`）                                           | 聊天/进场/点赞/礼物实时事件（主捕获通道）    |
-| `/webcast/room/enter/`、`/webcast/user/me/` | 房间/用户状态                                                                                 | 辅助信息                                     |
+### 登录用户（`/webcast/user/me/`，登录态实测）
+
+- `data.{id, short_id, nickname, gender, signature, level, birthday, telephone, avatar_thumb, avatar_medium, avatar_large}`
+- 登录用户名即取 `nickname`（登录脚本对 user-info 响应做 JSON 解析，非 DOM 提取）；同响应还提供用户 id/short_id、性别、签名、等级、生日、手机号、三档头像（thumb/medium/large 的 url_list/uri）
+- `/aweme/v1/web/query/user/` 仅会话侧信息（user_uid、browser_name 等），不含昵称资料
+
+| 请求                                                     | 内容                                                                                                          | 用途                                                     |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| `/webcast/gift/list/`                                    | JSON，约 4MB：`data.pages[].gifts[]`，含 `id/name/describe/diamond_count/image.uri/asset_ids`                 | 礼物图鉴（名称/钻石价值/图片哈希解析）                   |
+| `/webcast/gift/exhibition/home\|rare`                    | 点亮的礼物集合 `*.gift{gift_id,name,image,diamond_count}`                                                     | 礼物图鉴补充                                             |
+| `/webcast/assets/effects/`                               | JSON，约 4MB：动效资产（`{id,name,resource_uri,resource_url}`）                                               | 皮肤/特效资产名（如「一起送烟花-腾飞烟花」）             |
+| `/webcast/im/fetch/`                                     | **protobuf** 消息流（`resp_content_type=protobuf`）                                                           | 进房时的历史消息批（聊天/进场/点赞/礼物）                |
+| `wss://webcast*-ws-web-*.douyin.com/webcast/im/push/v2/` | **WebSocket 推送**：PushFrame{ #8 payload = gzip 的 Messages 批量 }（与 im/fetch 同结构，`payload_type=msg`） | **实时消息主通道**（im/fetch 只给历史批，实时更新走 WS） |
+| `/webcast/room/enter/`、`/webcast/user/me/`              | 房间/用户状态                                                                                                 | 辅助信息                                                 |
 
 ## 3. 关键约束与坑（已实证）
 
 - **浏览器指纹**：Playwright 默认 HeadlessChrome UA 会让 `im/fetch` 降级为空流、聊天列表不渲染——必须常规 Chrome 指纹（已在 `BrowserInstanceManager` 默认上下文）
 - **im/fetch 空响应**：`{"data":[]}` JSON（27B）或 0 字节；有消息时为 protobuf 二进制
+- **实时消息走 WebSocket**：进房后 im/fetch 只返回历史批，持续更新经 `webcast/im/push/v2` WS 推送（Playwright `page.on('websocket')` 被动观察）；帧为未压缩 PushFrame，#8 payload 需 gunzip 后按 Messages 解析。订阅必须在导航**之前**挂上，否则错过历史批（`platforms/douyin/hook.ts` 已按此接线）
 - **换皮两类机制**：独立礼物条目（Thuglife 系）vs 宿主礼物的动效资产（万象烟花系，`asset_ids` 多值）；皮肤零加价（用户实测）；皮肤展示图/皮肤选择器名不在 gift/list 与 assets/effects（来源皮肤面板侧）
 - **等级徽章**：`new_user_grade_level_vN_X.png` / `league_icon_level_X.png` / `fansclub_level_vN_X.png`；存在大量特殊徽章，未识别时 hook 输出告警（`[douyin] 未识别的等级徽章…`），按告警里的 URL 补充 `badges.ts` 匹配规则
 

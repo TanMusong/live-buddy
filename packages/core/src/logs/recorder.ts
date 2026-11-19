@@ -1,5 +1,12 @@
-import { desc, eq } from 'drizzle-orm'
-import { createId, nowIso, type LiveEvent, type LogLevel, type LogRecord } from '@livebuddy/shared'
+import { and, desc, eq } from 'drizzle-orm'
+import {
+  createId,
+  nowIso,
+  type LiveEvent,
+  type LogChannel,
+  type LogLevel,
+  type LogRecord
+} from '@livebuddy/shared'
 import type { Db } from '../db'
 import { instanceLogs, instances } from '../db'
 import type { LiveEventBus } from '../events/bus'
@@ -32,7 +39,12 @@ export class LogRecorder {
     bus.on('*', (event) => this.recordEvent(event))
   }
 
-  append(instanceId: string, message: string, level: LogLevel = 'info'): void {
+  append(
+    instanceId: string,
+    message: string,
+    level: LogLevel = 'info',
+    channel: LogChannel = 'lifecycle'
+  ): void {
     // 实例可能已被删除（日志外键级联），此时忽略
     const exists = this.db.select().from(instances).where(eq(instances.id, instanceId)).get()
     if (!exists) {
@@ -40,7 +52,7 @@ export class LogRecorder {
     }
     this.db
       .insert(instanceLogs)
-      .values({ id: createId(), instanceId, level, message, createdAt: nowIso() })
+      .values({ id: createId(), instanceId, level, channel, message, createdAt: nowIso() })
       .run()
   }
 
@@ -62,18 +74,23 @@ export class LogRecorder {
         instanceId: row.instanceId,
         instanceName: instance?.name ?? '未知实例',
         level: row.level,
+        channel: row.channel,
         message: row.message,
         createdAt: row.createdAt
       }
     })
   }
 
-  /** 单个实例的运行日志（实例设置页-日志标签） */
-  recentByInstance(instanceId: string, limit = 50): LogRecord[] {
+  /** 单个实例的运行日志（实例设置页-日志/事件标签） */
+  recentByInstance(instanceId: string, limit = 50, channel?: LogChannel): LogRecord[] {
     const rows = this.db
       .select()
       .from(instanceLogs)
-      .where(eq(instanceLogs.instanceId, instanceId))
+      .where(
+        channel
+          ? and(eq(instanceLogs.instanceId, instanceId), eq(instanceLogs.channel, channel))
+          : eq(instanceLogs.instanceId, instanceId)
+      )
       .orderBy(desc(instanceLogs.createdAt))
       .limit(limit)
       .all()
@@ -83,6 +100,7 @@ export class LogRecorder {
       instanceId: row.instanceId,
       instanceName: instance?.name ?? '未知实例',
       level: row.level,
+      channel: row.channel,
       message: row.message,
       createdAt: row.createdAt
     }))
