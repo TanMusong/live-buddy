@@ -50,7 +50,10 @@ export class BrowserInstanceManager {
     const context = await chromium.launchPersistentContext(userDataDir, {
       ...DEFAULT_CONTEXT_OPTIONS,
       headless: options.headless ?? true,
-      ...(executablePath ? { executablePath } : {})
+      // 用完整版 Chromium（channel: 'chromium'）而非默认的 chrome-headless-shell：
+      // 后者是 console 子系统程序，Windows 上每次拉起（及其子进程）都会闪出命令行窗口。
+      // 指定自定义可执行文件时以用户配置为准。
+      ...(executablePath ? { executablePath } : { channel: 'chromium' as const })
     })
     this.contexts.set(options.instanceId, context)
     return context
