@@ -330,14 +330,11 @@ export function installDouyinCapture(): void {
     }
   }
 
-  let tries = 0
   const retryTimer = window.setInterval(() => {
-    tries += 1
     tryConnect()
-    if ((listObserver && giftDisconnect) || tries > 120) {
-      window.clearInterval(retryTimer)
-    }
-  }, 1000)
+    // 心跳不能停：聊天列表可能被 SPA 重挂，观察器断开后需持续重连，
+    // 否则会挂在已脱离文档的节点上导致捕获永久静默
+  }, 2000)
   stopHandles.push(() => window.clearInterval(retryTimer))
   tryConnect()
   if (document.readyState === 'loading') {

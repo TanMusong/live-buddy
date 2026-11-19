@@ -27,6 +27,7 @@ export class InstanceRunner {
       mode: 'idle' | 'refresh' | 'live'
       timer?: ReturnType<typeof setTimeout>
       unsubscribe?: () => void
+      page?: Page
     }
   >()
 
@@ -140,12 +141,30 @@ export class InstanceRunner {
       return
     }
     this.stopLoop(instanceId)
+    let unsubscribe: (() => void) | undefined
     try {
       const page = await this.ensurePage(instanceId)
       const pack = this.platforms.get(instance.platform)
+      // 先订阅再进房：im/fetch 历史批与 WS 消息流都在页面加载期建立，
+      // 订阅晚于导航会错过（实测事件量 15 vs 128 / 15 秒）
+      unsubscribe = await pack.hook.subscribeMessages(page, (platformEvent) => {
+        if (platformEvent.kind === 'live.status_changed') {
+          // 直播间关闭事件（消息流结束标记）
+          this.onStreamEnded(instanceId)
+          return
+        }
+        this.events.emit({
+          kind: platformEvent.kind,
+          instanceId,
+          timestamp: Date.now(),
+          payload: platformEvent.payload
+        } as LiveEvent)
+      })
       await pack.hook.openRoom(page, pack.roomUrl(instance.roomId))
       await this.syncFacts(instanceId, pack, page)
       if (await pack.login.isLoginExpired(page)) {
+        unsubscribe()
+        unsubscribe = undefined
         this.logs.append(instanceId, '登录已失效，自动刷新暂停，请重新登录', 'warn')
         this.instances.setRunStatus(instanceId, 'login_expired')
         return
@@ -155,34 +174,53 @@ export class InstanceRunner {
         this.instances.setLiveStatus(instanceId, status)
       }
       if (status === 'live') {
-        await this.startLive(instanceId, pack, page)
-      } else {
-        this.scheduleRefresh(instanceId)
+        this.startLive(instanceId, page, unsubscribe)
+        return
       }
+      unsubscribe()
+      unsubscribe = undefined
+      this.scheduleRefresh(instanceId)
     } catch (e) {
+      unsubscribe?.()
       this.logs.append(instanceId, `进入直播间失败：${errText(e)}`, 'warn')
       this.scheduleRefresh(instanceId)
     }
   }
 
   /** 开播：执行功能逻辑（消息捕获分发到事件总线）；等待直播间关闭事件 */
-  private async startLive(instanceId: string, pack: PlatformScriptPack, page: Page): Promise<void> {
+  private startLive(instanceId: string, page: Page, unsubscribe: () => void): void {
     const loop = this.loopFor(instanceId)
     loop.mode = 'live'
-    loop.unsubscribe = await pack.hook.subscribeMessages(page, (platformEvent) => {
-      if (platformEvent.kind === 'live.status_changed') {
-        // 直播间关闭事件（消息流结束标记）
-        this.onStreamEnded(instanceId)
-        return
-      }
-      this.events.emit({
-        kind: platformEvent.kind,
-        instanceId,
-        timestamp: Date.now(),
-        payload: platformEvent.payload
-      } as LiveEvent)
-    })
+    loop.page = page
+    loop.unsubscribe = unsubscribe
+    // 安全网：下播判定以消息流事件为主，每分钟复核一次防漏（事件丢失时不会卡在开播态）
+    loop.timer = setInterval(() => {
+      void this.recheckLive(instanceId)
+    }, 60_000)
+    loop.timer.unref?.()
     this.logs.append(instanceId, '开播中：功能逻辑执行（消息捕获已接入）')
+  }
+
+  /** 开播中的定期复核：状态已不是直播则按「直播间关闭」处理 */
+  private async recheckLive(instanceId: string): Promise<void> {
+    const loop = this.loops.get(instanceId)
+    if (!loop || loop.mode !== 'live' || !loop.page) {
+      return
+    }
+    const instance = this.instances.get(instanceId)
+    if (!instance || instance.runStatus !== 'running') {
+      return
+    }
+    try {
+      const pack = this.platforms.get(instance.platform)
+      const status = await pack.hook.detectLiveStatus(loop.page)
+      if (status !== 'live') {
+        this.logs.append(instanceId, '复核判定下播（下播事件可能丢失），回到间隔刷新')
+        this.onStreamEnded(instanceId)
+      }
+    } catch {
+      // 复核失败不打断功能逻辑，下轮再查
+    }
   }
 
   /** 直播间关闭：重新计时，回到按间隔刷新网页 */
@@ -274,6 +312,7 @@ export class InstanceRunner {
     loop.mode = 'idle'
     loop.timer = undefined
     loop.unsubscribe = undefined
+    loop.page = undefined
   }
 }
 
