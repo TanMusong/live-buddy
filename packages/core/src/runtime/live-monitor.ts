@@ -1,8 +1,10 @@
 import type { Page } from 'playwright'
 import type { LiveEvent } from '@livebuddy/shared'
+import type { AvatarService } from '../avatars/service'
 import type { BrowserInstanceManager } from '../browser/manager'
 import type { LiveEventBus } from '../events/bus'
 import type { MonitorInstanceManager } from '../instances/manager'
+import type { LogRecorder } from '../logs/recorder'
 import type { PlatformRegistry } from '../platforms/registry'
 
 /**
@@ -27,7 +29,9 @@ export class LiveMonitor {
     private readonly instances: MonitorInstanceManager,
     private readonly browsers: BrowserInstanceManager,
     private readonly platforms: PlatformRegistry,
-    private readonly events: LiveEventBus
+    private readonly events: LiveEventBus,
+    private readonly avatars: AvatarService,
+    private readonly logs: LogRecorder
   ) {
     events.on('instance.status_changed', (event) => {
       if (event.kind !== 'instance.status_changed') {
@@ -89,10 +93,20 @@ export class LiveMonitor {
       const page = await this.ensureRoomPage(instance.id, instance.platform, instance.roomId)
       const pack = this.platforms.get(instance.platform)
       const status = await pack.hook.detectLiveStatus(page)
-      // 直播间名称（enter 响应观测）先落库，随后状态广播刷新时前端一并可见
-      const title = pack.hook.roomTitle(page)
-      if (title && title !== instance.roomTitle) {
-        this.instances.setRoomTitle(instanceId, title)
+      // 页面 request 观测到的事实先落库，随后状态广播刷新时前端一并可见
+      const facts = pack.hook.pageFacts(page)
+      if (facts.title && facts.title !== instance.roomTitle) {
+        this.instances.setRoomTitle(instanceId, facts.title)
+      }
+      // 未开播实例：每次刷新尝试同步登录用户名与主播头像（获取不到则保持现状）
+      if (status !== 'live') {
+        if (facts.loginUsername && facts.loginUsername !== instance.loginUsername) {
+          this.instances.setLoginUsername(instanceId, facts.loginUsername)
+          this.logs.append(instanceId, `同步到登录用户名：${facts.loginUsername}`)
+        }
+        if (facts.anchorAvatarUrl) {
+          await this.avatars.cacheFromUrl(instanceId, facts.anchorAvatarUrl)
+        }
       }
       if (status !== instance.liveStatus) {
         this.instances.setLiveStatus(instanceId, status)

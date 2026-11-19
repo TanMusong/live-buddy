@@ -51,6 +51,22 @@ export class AvatarService {
     return task
   }
 
+  /** 已有观测到的头像 URL 时直接下载缓存（幂等：已缓存则跳过） */
+  async cacheFromUrl(instanceId: string, avatarUrl: string): Promise<void> {
+    const file = this.cacheFile(instanceId)
+    if (existsSync(file)) {
+      return
+    }
+    const response = await fetch(avatarUrl, { signal: AbortSignal.timeout(15000) })
+    if (!response.ok) {
+      return
+    }
+    const bytes = Buffer.from(await response.arrayBuffer())
+    if (bytes.length > 0) {
+      writeFileSync(file, bytes)
+    }
+  }
+
   private cacheFile(instanceId: string): string {
     return path.join(this.cacheDir, `${instanceId}.img`)
   }

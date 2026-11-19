@@ -36,9 +36,15 @@ function update(index: number, value: string): void {
         @update:model-value="(v: string | number) => update(index, String(v))"
       />
       <el-button-group>
-        <el-button :disabled="index === 0" @click="move(index, -1)">↑</el-button>
-        <el-button :disabled="index === templates.length - 1" @click="move(index, 1)">↓</el-button>
-        <el-button type="danger" plain @click="remove(index)">删</el-button>
+        <el-button :disabled="index === 0" @click="move(index, -1)">
+          <i class="fa-solid fa-arrow-up"></i>
+        </el-button>
+        <el-button :disabled="index === templates.length - 1" @click="move(index, 1)">
+          <i class="fa-solid fa-arrow-down"></i>
+        </el-button>
+        <el-button type="danger" plain @click="remove(index)">
+          <i class="fa-solid fa-trash"></i>
+        </el-button>
       </el-button-group>
     </div>
     <el-button class="tpl-add" size="small" type="primary" plain @click="add">

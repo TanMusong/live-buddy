@@ -16,7 +16,8 @@ const name = ref('')
 const platform = ref('')
 /** 直播间输入：完整链接 / live_web_rid 链接 / 纯房间号 */
 const roomInput = ref('')
-const refreshIntervalSec = ref(30)
+/** 刷新间隔（分钟，必须为 ≥1 的整数；提交时换算为秒） */
+const refreshMin = ref(1)
 const saving = ref(false)
 
 watch(
@@ -45,13 +46,17 @@ async function submit(): Promise<void> {
     ElMessage.warning('直播间无法识别：支持完整链接、live_web_rid 链接或纯房间号')
     return
   }
+  if (!Number.isInteger(refreshMin.value) || refreshMin.value < 1) {
+    ElMessage.warning('刷新间隔必须是不小于 1 的整数（分钟）')
+    return
+  }
   saving.value = true
   try {
     const created = await api.createInstance({
       name: name.value.trim(),
       platform: platform.value,
       roomId: roomInput.value.trim(),
-      refreshIntervalSec: Number(refreshIntervalSec.value) || 30
+      refreshIntervalSec: refreshMin.value * 60
     })
     await store.refresh()
     ElMessage.success('实例已创建（未登录）')
@@ -113,14 +118,8 @@ async function submit(): Promise<void> {
         <div class="setting-desc">自动刷新直播间（检测开播状态）的时间间隔</div>
       </div>
       <div class="control">
-        <input
-          v-model.number="refreshIntervalSec"
-          class="field short"
-          type="number"
-          :min="5"
-          :max="600"
-        />
-        <span class="unit">秒</span>
+        <input v-model.number="refreshMin" class="field short" type="number" :min="1" step="1" />
+        <span class="unit">分钟</span>
       </div>
     </div>
     <template #footer>

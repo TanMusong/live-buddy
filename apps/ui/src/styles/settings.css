@@ -277,6 +277,40 @@ textarea.field {
   gap: 9px;
 }
 
+/* 实例详情-事件/日志：单行（图标 + 时间 + 描述） */
+.log-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+  border-bottom: 1px solid #282b34;
+  font-size: 11px;
+}
+
+.log-line:last-child {
+  border-bottom: 0;
+}
+
+.log-line i {
+  width: 16px;
+  flex: none;
+  text-align: center;
+  color: #81889a;
+}
+
+.log-line .log-time {
+  flex: none;
+  color: var(--lb-muted);
+}
+
+.log-line .log-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #d8dae3;
+}
+
 /* 直播间地址：可点击，新窗口/系统浏览器打开 */
 .room-link {
   color: #a99fff;

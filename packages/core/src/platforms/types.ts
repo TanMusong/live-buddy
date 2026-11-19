@@ -50,13 +50,23 @@ export interface PlatformLoginScript {
  * 直播间 hook 脚本：开播状态判定与消息监听（依据直播间 HTML）。
  * 注意：直播间网页的具体处理逻辑尚未实现，各平台先保持桩实现。
  */
+/** 页面被动观测到的事实（request 数据，非 DOM） */
+export interface RoomPageFacts {
+  /** 直播间名称（房间标题，非主播名） */
+  title?: string
+  /** 主播头像 */
+  anchorAvatarUrl?: string
+  /** 登录用户名（user-info 响应） */
+  loginUsername?: string
+}
+
 export interface PlatformHookScript {
   /** 打开直播间页面并等待可交互 */
   openRoom(page: Page, roomUrl: string): Promise<void>
   /** 根据页面 HTML 判断主播是否开播 */
   detectLiveStatus(page: Page): Promise<LiveStatus>
-  /** 直播间名称（页面 request 数据观测，如 room/web/enter 的房间标题；非主播名） */
-  roomTitle(page: Page): string | undefined
+  /** 页面 request 观测到的直播间/登录用户事实 */
+  pageFacts(page: Page): RoomPageFacts
   /** 订阅直播间消息并翻译为统一事件，返回取消订阅函数 */
   subscribeMessages(page: Page, emit: PlatformEventEmitter): Promise<() => void>
 }

@@ -183,13 +183,18 @@ function decodeLike(payload: Buffer): ImEvent | null {
   }
 }
 
-/** 诊断用字段摘要（礼物解码失败时输出，供校准字段号） */
+/** 诊断用字段摘要（礼物消息结构比对/解码失败时输出，供字段号校准） */
 function describeFields(buf: Buffer, depth = 0): string {
   const parts: string[] = []
-  for (const f of readFields(buf).slice(0, 14)) {
-    const v = Buffer.isBuffer(f.value)
-      ? `bytes(${f.value.length})${depth < 1 ? ' ' + describeFields(f.value, depth + 1) : ''}`
-      : String(f.value)
+  for (const f of readFields(buf).slice(0, 18)) {
+    let v: string
+    if (Buffer.isBuffer(f.value)) {
+      const preview = f.value.subarray(0, 32).toString('utf8')
+      const printable = f.value.length <= 48 && /^[\x20-\x7e一-鿿]+$/.test(preview)
+      v = `bytes(${f.value.length})${printable ? `="${preview}"` : ''}${depth < 2 ? ' ' + describeFields(f.value, depth + 1) : ''}`
+    } else {
+      v = String(f.value)
+    }
     parts.push(`#${f.field}w${f.wire}=${v}`)
   }
   return parts.join(' ')
@@ -299,9 +304,13 @@ export function parseImBatch(buf: Buffer): ImEvent[] {
       const event = decoder(payload)
       if (event && event.user.nickname) {
         events.push(event)
-      } else if (type === 'WebcastGiftMessage') {
-        // 礼物消息绝不静默：解码不出事件时输出结构摘要供字段号校准
-        console.warn(`[douyin] WebcastGiftMessage 未产出事件 payload: ${describeFields(payload)}`)
+      }
+      if (type === 'WebcastGiftMessage') {
+        // 每条礼物消息都留结构日志（成对到达，供比对判别属性/字段号校准）
+        console.warn(`[douyin] 礼物消息结构: ${describeFields(payload)}`)
+        if (!event || !event.user.nickname) {
+          console.warn('[douyin] WebcastGiftMessage 未产出事件')
+        }
       }
     } catch {
       // 单条损坏不影响整批

@@ -72,9 +72,9 @@ export function createCore(options: CreateCoreOptions = {}): Core {
   const runtimeConfig = new RuntimeConfigCache(instances, settings, events, env)
   // 执行过程统一经 RuntimeConfigCache 读最新配置（D14）：保存即生效，无需重启实例
   const ai = new AiClient(() => runtimeConfig.getAppSettings())
-  const liveMonitor = new LiveMonitor(instances, browsers, platforms, events)
-  const eventLogger = new EventLogger(logs, runtimeConfig, events)
   const avatars = new AvatarService(instances, browsers, platforms, paths.avatarsDir, events)
+  const liveMonitor = new LiveMonitor(instances, browsers, platforms, events, avatars, logs)
+  const eventLogger = new EventLogger(logs, runtimeConfig, events)
 
   return {
     env,

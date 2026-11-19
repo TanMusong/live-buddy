@@ -1,10 +1,21 @@
 <script setup lang="ts">
+import { watch } from 'vue'
 import { useLoginStore } from '@/stores/login'
 
 const props = defineProps<{ modelValue: boolean }>()
 const emit = defineEmits<{ 'update:modelValue': [value: boolean]; retry: []; succeeded: [] }>()
 
 const loginStore = useLoginStore()
+
+// 登录成功即通知外层刷新（实例状态/按钮），不等用户关闭弹窗
+watch(
+  () => loginStore.status,
+  (status) => {
+    if (status === 'succeeded') {
+      emit('succeeded')
+    }
+  }
+)
 
 function close(): void {
   loginStore.close()

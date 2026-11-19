@@ -39,36 +39,87 @@ interface RoomEnterSignal {
   hasStreamUrl?: boolean
   /** data.data[0].title：直播间名称（非主播名） */
   title?: string
+  /** data.user.avatar_thumb：主播头像 */
+  anchorAvatarUrl?: string
 }
+
+/** 页面观测到的登录用户信息（user-info 请求） */
+const loginUserSignals = new WeakMap<Page, string>()
 
 const enterSignals = new WeakMap<Page, RoomEnterSignal>()
 const enterWatched = new WeakSet<Page>()
 
-/** 监听页面自身的 room/web/enter 响应，缓存开播状态信号（只读观测，不伪造请求） */
+/** 监听页面自身的 room/web/enter 与 user-info 响应，缓存直播间/登录用户事实（只读观测，不伪造请求） */
 function watchRoomEnter(page: Page): void {
   if (enterWatched.has(page)) {
     return
   }
   enterWatched.add(page)
   page.on('response', (response: Response) => {
-    if (!/webcast\/room\/web\/enter/.test(response.url())) {
+    const url = response.url()
+    if (/user\/me|query\/user|profile\/self|im\/user\/info|user_info/.test(url)) {
+      void response
+        .text()
+        .then((body) => {
+          const nickname = pickNickname(JSON.parse(body) as unknown, 0)
+          if (nickname) {
+            loginUserSignals.set(page, nickname)
+          }
+        })
+        .catch(() => undefined)
+      return
+    }
+    if (!/webcast\/room\/web\/enter/.test(url)) {
       return
     }
     void response
       .text()
       .then((body) => {
         const parsed: unknown = JSON.parse(body)
-        const data = (parsed as { data?: { data?: unknown; web_stream_url?: unknown } })?.data
+        const data = (
+          parsed as { data?: { data?: unknown; web_stream_url?: unknown; user?: unknown } }
+        )?.data
         const room = Array.isArray(data?.data) ? (data.data[0] as Record<string, unknown>) : null
         enterSignals.set(page, {
           roomStatus: typeof room?.status === 'number' ? room.status : undefined,
           hasStreamUrl: Boolean(data?.web_stream_url),
           title:
-            typeof room?.title === 'string' && room.title.trim() ? room.title.trim() : undefined
+            typeof room?.title === 'string' && room.title.trim() ? room.title.trim() : undefined,
+          anchorAvatarUrl: pickAvatarUrl(data?.user)
         })
       })
       .catch(() => undefined)
   })
+}
+
+/** 从 user-info 响应里提取昵称（与登录脚本 pickUsername 同规则） */
+function pickNickname(node: unknown, depth: number): string {
+  if (depth > 6 || node === null || typeof node !== 'object') {
+    return ''
+  }
+  for (const key of ['nickname', 'user_name', 'display_name', 'screen_name']) {
+    const value = (node as Record<string, unknown>)[key]
+    if (typeof value === 'string' && value.trim()) {
+      return value.trim()
+    }
+  }
+  for (const value of Object.values(node as Record<string, unknown>)) {
+    const found = pickNickname(value, depth + 1)
+    if (found) {
+      return found
+    }
+  }
+  return ''
+}
+
+/** 从 room/web/enter 的 data.user 提取主播头像 */
+function pickAvatarUrl(userNode: unknown): string | undefined {
+  const thumb = (userNode as { avatar_thumb?: { url_list?: unknown } } | null)?.avatar_thumb
+  const list = thumb?.url_list
+  if (Array.isArray(list) && typeof list[0] === 'string' && /^https?:/i.test(list[0])) {
+    return list[0]
+  }
+  return undefined
 }
 
 /** room/web/enter 的房间 status → 开播状态（未覆盖的取值回退 DOM 判定） */
@@ -182,10 +233,14 @@ export const hook: PlatformHookScript = {
     return 'unknown'
   },
 
-  roomTitle(page: Page): string | undefined {
-    return enterSignals.get(page)?.title
+  pageFacts(page: Page): { title?: string; anchorAvatarUrl?: string; loginUsername?: string } {
+    const enter = enterSignals.get(page)
+    return {
+      title: enter?.title,
+      anchorAvatarUrl: enter?.anchorAvatarUrl,
+      loginUsername: loginUserSignals.get(page)
+    }
   },
-
   async subscribeMessages(page: Page, emit: PlatformEventEmitter): Promise<() => void> {
     const catalog = getCatalog(page)
     const recentKeys = new Set<string>()

@@ -33,8 +33,8 @@ const active = ref<SectionId>('basic')
 const saving = ref(false)
 /** 基础设置中的实例名称（展示与持久化分离：数据存储一律以实例 id 命名） */
 const nameInput = ref('')
-/** 基础设置中可编辑的刷新间隔（保存时写回实例） */
-const refreshIntervalSec = ref(30)
+/** 基础设置中的刷新间隔（分钟，必须为 ≥1 的整数；保存时换算为秒） */
+const refreshMin = ref(1)
 /** 标题下横向标签：配置（自动化设置）/ 事件（启用功能捕获）/ 日志 */
 const tab = ref<'config' | 'events' | 'logs'>('config')
 const logs = ref<LogRecord[]>([])
@@ -67,7 +67,7 @@ const dirty = computed(() => {
     JSON.stringify({
       config: config.value,
       name: nameInput.value,
-      refreshIntervalSec: refreshIntervalSec.value
+      refreshMin: refreshMin.value
     }) !== baseline.value
   )
 })
@@ -128,11 +128,11 @@ async function load(): Promise<void> {
     settings.value = appSettings
     config.value = normalizeConfig(result.config as DouyinPlatformConfig | null)
     nameInput.value = instance.value.name
-    refreshIntervalSec.value = instance.value.refreshIntervalSec
+    refreshMin.value = Math.max(1, Math.round(instance.value.refreshIntervalSec / 60))
     baseline.value = JSON.stringify({
       config: config.value,
       name: nameInput.value,
-      refreshIntervalSec: refreshIntervalSec.value
+      refreshMin: refreshMin.value
     })
   } catch (e) {
     ElMessage.error(e instanceof Error ? e.message : String(e))
@@ -199,6 +199,10 @@ async function save(): Promise<boolean> {
   if (!instance.value || !config.value) {
     return false
   }
+  if (!Number.isInteger(refreshMin.value) || refreshMin.value < 1) {
+    ElMessage.error('刷新间隔必须是不小于 1 的整数（分钟）')
+    return false
+  }
   const parsed = douyinConfigSchema.safeParse(config.value)
   if (!parsed.success) {
     ElMessage.error(parsed.error.issues[0]?.message ?? '配置校验失败')
@@ -209,12 +213,12 @@ async function save(): Promise<boolean> {
     await api.updateInstanceConfig(instance.value.id, parsed.data)
     instance.value = await api.updateInstanceBasics(instance.value.id, {
       name: nameInput.value,
-      refreshIntervalSec: refreshIntervalSec.value
+      refreshIntervalSec: refreshMin.value * 60
     })
     baseline.value = JSON.stringify({
       config: config.value,
       name: nameInput.value,
-      refreshIntervalSec: refreshIntervalSec.value
+      refreshMin: refreshMin.value
     })
     ElMessage.success('配置已保存')
     return true
@@ -275,6 +279,33 @@ async function discard(): Promise<void> {
 
 function formatTime(iso: string): string {
   return new Date(iso).toLocaleTimeString('zh-CN', { hour12: false })
+}
+
+/** 事件行图标：按功能分类 */
+function eventIcon(message: string): string {
+  if (message.startsWith('【进入事件】')) return 'fa-face-smile'
+  if (message.startsWith('【点赞事件】')) return 'fa-heart'
+  if (message.startsWith('【礼物事件】')) return 'fa-gift'
+  if (message.startsWith('【对话事件】')) return 'fa-comment-dots'
+  return 'fa-circle-dot'
+}
+
+/** 日志行图标：按级别 */
+function logIcon(level: string): string {
+  if (level === 'warn') return 'fa-triangle-exclamation'
+  if (level === 'error') return 'fa-circle-xmark'
+  return 'fa-circle-info'
+}
+
+/** 对话模块开关：AI 不可用时启用即回落 webhook */
+function toggleDialogue(): void {
+  if (!config.value) {
+    return
+  }
+  config.value.dialogue.enabled = !config.value.dialogue.enabled
+  if (config.value.dialogue.enabled && !aiConfigured.value) {
+    config.value.dialogue.trigger = 'webhook'
+  }
 }
 
 async function openLogin(): Promise<void> {
@@ -440,12 +471,13 @@ async function removeInstance(): Promise<void> {
                 <div class="setting-copy"><div class="setting-title">刷新间隔</div></div>
                 <div class="control">
                   <input
-                    v-model.number="refreshIntervalSec"
+                    v-model.number="refreshMin"
                     class="field short"
                     type="number"
                     :min="1"
+                    step="1"
                   />
-                  <span class="unit">秒</span>
+                  <span class="unit">分钟</span>
                 </div>
               </div>
             </div>
@@ -616,7 +648,7 @@ async function removeInstance(): Promise<void> {
                 class="toggle"
                 :class="{ on: config.dialogue.enabled }"
                 :aria-pressed="config.dialogue.enabled"
-                @click="config.dialogue.enabled = !config.dialogue.enabled"
+                @click="toggleDialogue"
               ></button>
             </div>
             <div v-if="config.dialogue.enabled" class="card-body">
@@ -627,9 +659,14 @@ async function removeInstance(): Promise<void> {
                 </div>
                 <div class="control">
                   <el-radio-group v-model="config.dialogue.trigger">
-                    <el-radio value="ai">AI</el-radio>
+                    <el-radio value="ai" :disabled="!aiConfigured">AI</el-radio>
                     <el-radio value="webhook">Webhook</el-radio>
                   </el-radio-group>
+                </div>
+              </div>
+              <div v-if="config.dialogue.trigger === 'webhook'" class="setting-row">
+                <div class="setting-copy">
+                  <div class="setting-desc">该版本暂未支持</div>
                 </div>
               </div>
               <div v-if="config.dialogue.trigger === 'ai'" class="setting-row">
@@ -668,11 +705,10 @@ async function removeInstance(): Promise<void> {
         </div>
       </div>
       <div v-else class="card-body">
-        <div v-for="log in eventLogs" :key="log.id" class="setting-row">
-          <div class="setting-copy">
-            <div class="setting-title">{{ log.message }}</div>
-            <div class="setting-desc">{{ formatTime(log.createdAt) }}</div>
-          </div>
+        <div v-for="log in eventLogs" :key="log.id" class="log-line" :title="log.message">
+          <i class="fa-solid" :class="eventIcon(log.message)"></i>
+          <span class="log-time">{{ formatTime(log.createdAt) }}</span>
+          <span class="log-text">{{ log.message }}</span>
         </div>
       </div>
     </div>
@@ -686,11 +722,10 @@ async function removeInstance(): Promise<void> {
         </div>
       </div>
       <div v-else class="card-body">
-        <div v-for="log in logs" :key="log.id" class="setting-row">
-          <div class="setting-copy">
-            <div class="setting-title">{{ log.message }}</div>
-            <div class="setting-desc">{{ formatTime(log.createdAt) }} · {{ log.level }}</div>
-          </div>
+        <div v-for="log in logs" :key="log.id" class="log-line" :title="log.message">
+          <i class="fa-solid" :class="logIcon(log.level)"></i>
+          <span class="log-time">{{ formatTime(log.createdAt) }}</span>
+          <span class="log-text">{{ log.message }}</span>
         </div>
       </div>
     </div>
