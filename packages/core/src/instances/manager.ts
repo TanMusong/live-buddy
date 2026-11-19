@@ -16,7 +16,8 @@ import type { LiveEventBus } from '../events/bus'
 export interface CreateInstanceInput {
   name: string
   platform: string
-  roomUrl: string
+  /** 直播间房间号（调用方先经 parseRoomId 归一化） */
+  roomId: string
   /** 直播间自动刷新间隔（秒），默认 30 */
   refreshIntervalSec?: number
   accountLabel?: string
@@ -70,7 +71,7 @@ export class MonitorInstanceManager {
       id: createId(),
       name: input.name,
       platform: input.platform,
-      roomUrl: input.roomUrl,
+      roomId: input.roomId,
       refreshIntervalSec: input.refreshIntervalSec ?? DEFAULT_REFRESH_INTERVAL_SEC,
       accountLabel: input.accountLabel ?? '',
       loginUsername: '',
@@ -204,7 +205,7 @@ function toModel(row: InstanceRow): MonitorInstance {
     id: row.id,
     name: row.name,
     platform: row.platform,
-    roomUrl: row.roomUrl,
+    roomId: row.roomId,
     refreshIntervalSec: row.refreshIntervalSec,
     accountLabel: row.accountLabel,
     loginUsername: row.loginUsername,

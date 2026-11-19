@@ -1,0 +1,1 @@
+ALTER TABLE `instances` ADD `room_id` text NOT NULL;

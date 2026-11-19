@@ -10,6 +10,8 @@ import { reply } from './reply'
 export const templatePack: PlatformScriptPack = {
   id: 'template',
   displayName: '模板平台（仅结构，未实现）',
+  /** 房间号 → 直播间链接（各平台按自己的链接规则实现） */
+  roomUrl: (roomId) => `https://example.com/live/${roomId}`,
   login,
   hook,
   reply

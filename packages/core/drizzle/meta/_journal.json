@@ -43,6 +43,20 @@
       "when": 1795079623379,
       "tag": "0005_illegal_logan",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1795089957661,
+      "tag": "0006_tough_rachel_grey",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1795089969826,
+      "tag": "0007_equal_swordsman",
+      "breakpoints": true
     }
   ]
 }

@@ -86,7 +86,7 @@ export class LiveMonitor {
       return
     }
     try {
-      const page = await this.ensureRoomPage(instance.id, instance.platform, instance.roomUrl)
+      const page = await this.ensureRoomPage(instance.id, instance.platform, instance.roomId)
       const pack = this.platforms.get(instance.platform)
       const status = await pack.hook.detectLiveStatus(page)
       if (status !== instance.liveStatus) {
@@ -105,7 +105,7 @@ export class LiveMonitor {
   private async ensureRoomPage(
     instanceId: string,
     platform: string,
-    roomUrl: string
+    roomId: string
   ): Promise<Page> {
     const cached = this.pages.get(instanceId)
     if (cached && !cached.isClosed()) {
@@ -128,7 +128,7 @@ export class LiveMonitor {
         } as LiveEvent)
       })
     )
-    await pack.hook.openRoom(page, roomUrl)
+    await pack.hook.openRoom(page, pack.roomUrl(roomId))
     this.pages.set(instanceId, page)
     return page
   }

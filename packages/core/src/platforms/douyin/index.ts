@@ -1,3 +1,4 @@
+import { douyinRoomUrl } from '@livebuddy/shared'
 import type { PlatformScriptPack } from '../types'
 import { hook } from './hook'
 import { login } from './login'
@@ -7,6 +8,7 @@ import { reply } from './reply'
 export const douyinPack: PlatformScriptPack = {
   id: 'douyin',
   displayName: '抖音直播',
+  roomUrl: (roomId) => douyinRoomUrl(roomId),
   login,
   hook,
   reply

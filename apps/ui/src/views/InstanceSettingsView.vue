@@ -361,8 +361,8 @@ async function removeInstance(): Promise<void> {
         <h1>{{ instance.name }}</h1>
         <p class="subtitle">
           {{ store.platformName(instance.platform) }} ·
-          <a class="room-link" @click="openRoom(instance.roomUrl)">{{
-            roomLabel(instance.roomUrl)
+          <a class="room-link" @click="openRoom(instance.roomId)">{{
+            roomLabel(instance.roomId)
           }}</a>
         </p>
       </div>

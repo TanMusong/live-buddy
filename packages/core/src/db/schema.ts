@@ -15,7 +15,8 @@ export const instances = sqliteTable('instances', {
   id: text('id').primaryKey(),
   name: text('name').notNull(),
   platform: text('platform').notNull(),
-  roomUrl: text('room_url').notNull(),
+  /** 直播间房间号（数据只存 id，链接在需要处现拼） */
+  roomId: text('room_id').notNull(),
   /** 直播间自动刷新间隔（秒） */
   refreshIntervalSec: integer('refresh_interval_sec').notNull().default(30),
   accountLabel: text('account_label').notNull().default(''),

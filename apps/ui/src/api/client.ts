@@ -15,7 +15,8 @@ export interface PlatformInfo {
 export interface CreateInstanceInput {
   name: string
   platform: string
-  roomUrl: string
+  /** 直播间（完整链接 / live_web_rid 链接 / 纯房间号均可） */
+  roomId: string
   refreshIntervalSec?: number
   accountLabel?: string
 }

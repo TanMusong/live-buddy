@@ -71,6 +71,8 @@ export interface PlatformReplyScript {
 export interface PlatformScriptPack {
   readonly id: string
   readonly displayName: string
+  /** 房间号 → 直播间链接（数据只存房间号，需要链接时现拼） */
+  roomUrl(roomId: string): string
   readonly login: PlatformLoginScript
   readonly hook: PlatformHookScript
   readonly reply: PlatformReplyScript

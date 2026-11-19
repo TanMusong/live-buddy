@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
+import { parseRoomId } from '@livebuddy/shared'
 import { api } from '@/api/client'
 import { useAppStore } from '@/stores/app'
 
@@ -10,11 +11,12 @@ const store = useAppStore()
 
 const name = ref('')
 const platform = ref('')
-const roomUrl = ref('')
+/** 直播间输入：完整链接 / live_web_rid 链接 / 纯房间号 */
+const roomInput = ref('')
 const refreshIntervalSec = ref(30)
 const saving = ref(false)
 
-const dirty = computed(() => Boolean(name.value || roomUrl.value))
+const dirty = computed(() => Boolean(name.value || roomInput.value))
 
 onMounted(async () => {
   await store.loadPlatforms()
@@ -26,8 +28,12 @@ function close(): void {
 }
 
 async function submit(): Promise<void> {
-  if (!name.value.trim() || !roomUrl.value.trim() || !platform.value) {
-    ElMessage.warning('请填写实例名称、平台与直播间 URL')
+  if (!name.value.trim() || !roomInput.value.trim() || !platform.value) {
+    ElMessage.warning('请填写实例名称、平台与直播间')
+    return
+  }
+  if (!parseRoomId(roomInput.value)) {
+    ElMessage.warning('直播间无法识别：支持完整链接、live_web_rid 链接或纯房间号')
     return
   }
   saving.value = true
@@ -35,7 +41,7 @@ async function submit(): Promise<void> {
     const created = await api.createInstance({
       name: name.value.trim(),
       platform: platform.value,
-      roomUrl: roomUrl.value.trim(),
+      roomId: roomInput.value.trim(),
       refreshIntervalSec: Number(refreshIntervalSec.value) || 30
     })
     await store.refresh()
@@ -98,7 +104,11 @@ async function submit(): Promise<void> {
               <div class="setting-desc">要监控的直播间地址</div>
             </div>
             <div class="control">
-              <input v-model="roomUrl" class="field" placeholder="https://live.douyin.com/xxxxxx" />
+              <input
+                v-model="roomInput"
+                class="field"
+                placeholder="链接或房间号，如 122357008741"
+              />
             </div>
           </div>
           <div class="setting-row">

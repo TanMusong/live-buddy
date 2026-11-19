@@ -74,7 +74,7 @@ export function createCore(options: CreateCoreOptions = {}): Core {
   const ai = new AiClient(() => runtimeConfig.getAppSettings())
   const liveMonitor = new LiveMonitor(instances, browsers, platforms, events)
   const eventLogger = new EventLogger(logs, runtimeConfig, events)
-  const avatars = new AvatarService(instances, browsers, paths.avatarsDir, events)
+  const avatars = new AvatarService(instances, browsers, platforms, paths.avatarsDir, events)
 
   return {
     env,

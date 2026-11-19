@@ -14,6 +14,7 @@ import {
 } from '@livebuddy/core'
 import {
   appSettingsSchema,
+  parseRoomId,
   platformConfigSchemas,
   type ApiHealth,
   type PlatformConfig
@@ -41,7 +42,21 @@ const pkg = JSON.parse(readFileSync(path.join(__dirname, '..', 'package.json'), 
 const createInstanceSchema = z.object({
   name: z.string().min(1),
   platform: z.string().min(1),
-  roomUrl: z.string().min(1),
+  /** 直播间（支持完整链接 / live_web_rid 链接 / 纯房间号，入库前归一化为房间号） */
+  roomId: z
+    .string()
+    .min(1)
+    .transform((value, ctx) => {
+      const roomId = parseRoomId(value)
+      if (!roomId) {
+        ctx.addIssue({
+          code: 'custom',
+          message: '直播间地址无法识别（支持完整链接、live_web_rid 链接或纯房间号）'
+        })
+        return z.NEVER
+      }
+      return roomId
+    }),
   refreshIntervalSec: z.number().int().positive().optional(),
   accountLabel: z.string().optional()
 })

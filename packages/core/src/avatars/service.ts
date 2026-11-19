@@ -4,6 +4,7 @@ import type { Page, Response } from 'playwright'
 import type { BrowserInstanceManager } from '../browser/manager'
 import type { LiveEventBus } from '../events/bus'
 import type { MonitorInstanceManager } from '../instances/manager'
+import type { PlatformRegistry } from '../platforms/registry'
 
 /**
  * 主播头像服务（实例卡片左侧图标）：
@@ -17,6 +18,7 @@ export class AvatarService {
   constructor(
     private readonly instances: MonitorInstanceManager,
     private readonly browsers: BrowserInstanceManager,
+    private readonly platforms: PlatformRegistry,
     private readonly cacheDir: string,
     events: LiveEventBus
   ) {
@@ -61,7 +63,8 @@ export class AvatarService {
     try {
       const context = await this.browsers.start({ instanceId, headless: true })
       const page = context.pages()[0] ?? (await context.newPage())
-      const avatarUrl = await captureAvatarUrl(page, instance.roomUrl)
+      const roomUrl = this.platforms.get(instance.platform).roomUrl(instance.roomId)
+      const avatarUrl = await captureAvatarUrl(page, roomUrl)
       if (!avatarUrl) {
         return null
       }

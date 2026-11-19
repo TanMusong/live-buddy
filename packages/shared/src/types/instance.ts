@@ -20,7 +20,8 @@ export interface MonitorInstance {
   name: string
   /** 平台脚本包标识（platforms/ 下的目录名） */
   platform: string
-  roomUrl: string
+  /** 直播间房间号（数据只存 id，链接在需要处现拼） */
+  roomId: string
   /** 直播间自动刷新间隔（秒） */
   refreshIntervalSec: number
   /** 平台账号展示名（可手动填写） */

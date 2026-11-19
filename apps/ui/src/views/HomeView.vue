@@ -54,7 +54,7 @@ const filteredInstances = computed(() => {
     if (
       keyword &&
       !instance.name.toLowerCase().includes(keyword) &&
-      !instance.roomUrl.toLowerCase().includes(keyword)
+      !instance.roomId.includes(keyword)
     ) {
       return false
     }
@@ -327,8 +327,8 @@ async function changeRunState(id: string, op: 'pause' | 'resume'): Promise<void>
             <div class="instance-sub">
               <img class="platform-mini" :src="platformMiniUrl(instance.platform)" alt="" />
               {{ store.platformName(instance.platform) }} ·
-              <a class="room-link" @click.stop="openRoom(instance.roomUrl)">
-                {{ roomLabel(instance.roomUrl) }}
+              <a class="room-link" @click.stop="openRoom(instance.roomId)">
+                {{ roomLabel(instance.roomId) }}
               </a>
             </div>
           </div>
