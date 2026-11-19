@@ -30,6 +30,8 @@ const settings = ref<AppSettings | null>(null)
 const baseline = ref('')
 const active = ref<SectionId>('basic')
 const saving = ref(false)
+/** 基础设置中的实例名称（展示与持久化分离：数据存储一律以实例 id 命名） */
+const nameInput = ref('')
 /** 基础设置中可编辑的刷新间隔（保存时写回实例） */
 const refreshIntervalSec = ref(30)
 /** 标题下横向标签：配置（自动化设置）/ 日志 */
@@ -60,8 +62,11 @@ const dirty = computed(() => {
     return false
   }
   return (
-    JSON.stringify({ config: config.value, refreshIntervalSec: refreshIntervalSec.value }) !==
-    baseline.value
+    JSON.stringify({
+      config: config.value,
+      name: nameInput.value,
+      refreshIntervalSec: refreshIntervalSec.value
+    }) !== baseline.value
   )
 })
 
@@ -120,9 +125,11 @@ async function load(): Promise<void> {
     ])
     settings.value = appSettings
     config.value = normalizeConfig(result.config as DouyinPlatformConfig | null)
+    nameInput.value = instance.value.name
     refreshIntervalSec.value = instance.value.refreshIntervalSec
     baseline.value = JSON.stringify({
       config: config.value,
+      name: nameInput.value,
       refreshIntervalSec: refreshIntervalSec.value
     })
   } catch (e) {
@@ -172,10 +179,12 @@ async function save(): Promise<boolean> {
   try {
     await api.updateInstanceConfig(instance.value.id, parsed.data)
     instance.value = await api.updateInstanceBasics(instance.value.id, {
+      name: nameInput.value,
       refreshIntervalSec: refreshIntervalSec.value
     })
     baseline.value = JSON.stringify({
       config: config.value,
+      name: nameInput.value,
       refreshIntervalSec: refreshIntervalSec.value
     })
     ElMessage.success('配置已保存')
@@ -374,21 +383,19 @@ async function removeInstance(): Promise<void> {
               <div class="setting-row">
                 <div class="setting-copy"><div class="setting-title">实例名称</div></div>
                 <div class="control">
-                  <span class="unit">{{ instance.name }}</span>
+                  <input v-model="nameInput" class="field" placeholder="实例名称" />
                 </div>
               </div>
               <div class="setting-row">
-                <div class="setting-copy"><div class="setting-title">平台</div></div>
+                <div class="setting-copy"><div class="setting-title">当前状态</div></div>
                 <div class="control">
-                  <span class="unit">{{ store.platformName(instance.platform) }}</span>
+                  <span class="unit">{{ instance.runStatus }} / {{ instance.liveStatus }}</span>
                 </div>
               </div>
               <div class="setting-row">
-                <div class="setting-copy"><div class="setting-title">直播间</div></div>
+                <div class="setting-copy"><div class="setting-title">登录账号</div></div>
                 <div class="control">
-                  <a class="room-link" @click="openRoom(instance.roomUrl)">{{
-                    roomLabel(instance.roomUrl)
-                  }}</a>
+                  <span class="unit">{{ instance.loginUsername || '未登录' }}</span>
                 </div>
               </div>
               <div class="setting-row">
@@ -401,18 +408,6 @@ async function removeInstance(): Promise<void> {
                     :min="1"
                   />
                   <span class="unit">秒</span>
-                </div>
-              </div>
-              <div class="setting-row">
-                <div class="setting-copy"><div class="setting-title">登录账号</div></div>
-                <div class="control">
-                  <span class="unit">{{ instance.loginUsername || '未登录' }}</span>
-                </div>
-              </div>
-              <div class="setting-row">
-                <div class="setting-copy"><div class="setting-title">当前状态</div></div>
-                <div class="control">
-                  <span class="unit">{{ instance.runStatus }} / {{ instance.liveStatus }}</span>
                 </div>
               </div>
             </div>

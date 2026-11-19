@@ -59,7 +59,7 @@ export const api = {
     request<MonitorInstance>(`/api/instances/${id}/pause`, { method: 'POST' }),
   resumeInstance: (id: string) =>
     request<MonitorInstance>(`/api/instances/${id}/resume`, { method: 'POST' }),
-  updateInstanceBasics: (id: string, patch: { refreshIntervalSec: number }) =>
+  updateInstanceBasics: (id: string, patch: { name?: string; refreshIntervalSec?: number }) =>
     request<MonitorInstance>(`/api/instances/${id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },

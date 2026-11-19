@@ -122,8 +122,8 @@ export class MonitorInstanceManager {
     return this.applyPatch(id, { loginUsername })
   }
 
-  /** 更新实例基础设置（刷新间隔等） */
-  updateBasics(id: string, patch: { refreshIntervalSec?: number }): MonitorInstance {
+  /** 更新实例基础设置（名称、刷新间隔等）；持久化一律以实例 id 为准，名称仅作展示 */
+  updateBasics(id: string, patch: { name?: string; refreshIntervalSec?: number }): MonitorInstance {
     return this.applyPatch(id, patch)
   }
 
@@ -182,7 +182,10 @@ export class MonitorInstanceManager {
   private applyPatch(
     id: string,
     patch: Partial<
-      Pick<MonitorInstance, 'runStatus' | 'liveStatus' | 'loginUsername' | 'refreshIntervalSec'>
+      Pick<
+        MonitorInstance,
+        'name' | 'runStatus' | 'liveStatus' | 'loginUsername' | 'refreshIntervalSec'
+      >
     >
   ): MonitorInstance {
     this.db

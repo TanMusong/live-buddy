@@ -201,7 +201,10 @@ function registerRoutes(app: FastifyInstance): void {
     return app.core.instances.setRunStatus(id, 'paused')
   })
 
-  const patchInstanceSchema = z.object({ refreshIntervalSec: z.number().int().positive() })
+  const patchInstanceSchema = z.object({
+    name: z.string().min(1).optional(),
+    refreshIntervalSec: z.number().int().positive().optional()
+  })
 
   app.patch('/api/instances/:id', async (req) => {
     const { id } = req.params as { id: string }

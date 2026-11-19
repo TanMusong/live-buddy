@@ -26,6 +26,53 @@ const LIVE_MARKERS = ['正在直播', '直播中']
 /** 每个页面的礼物图鉴（响应监听只挂一次） */
 const catalogs = new WeakMap<Page, GiftCatalog>()
 
+/** 页面观测到的 room/web/enter 状态快照（被动观测，随页面自身请求刷新） */
+interface RoomEnterSignal {
+  /** data.data[0].status：2=直播中，4=已结束（单次抓包实测） */
+  roomStatus?: number
+  /** data.web_stream_url 是否存在（实测仅开播房间返回） */
+  hasStreamUrl?: boolean
+}
+
+const enterSignals = new WeakMap<Page, RoomEnterSignal>()
+const enterWatched = new WeakSet<Page>()
+
+/** 监听页面自身的 room/web/enter 响应，缓存开播状态信号（只读观测，不伪造请求） */
+function watchRoomEnter(page: Page): void {
+  if (enterWatched.has(page)) {
+    return
+  }
+  enterWatched.add(page)
+  page.on('response', (response: Response) => {
+    if (!/webcast\/room\/web\/enter/.test(response.url())) {
+      return
+    }
+    void response
+      .text()
+      .then((body) => {
+        const parsed: unknown = JSON.parse(body)
+        const data = (parsed as { data?: { data?: unknown; web_stream_url?: unknown } })?.data
+        const room = Array.isArray(data?.data) ? (data.data[0] as Record<string, unknown>) : null
+        enterSignals.set(page, {
+          roomStatus: typeof room?.status === 'number' ? room.status : undefined,
+          hasStreamUrl: Boolean(data?.web_stream_url)
+        })
+      })
+      .catch(() => undefined)
+  })
+}
+
+/** room/web/enter 的房间 status → 开播状态（未覆盖的取值回退 DOM 判定） */
+function mapRoomStatus(status: number | undefined): LiveStatus | null {
+  if (status === 2) {
+    return 'live'
+  }
+  if (status === 4) {
+    return 'offline'
+  }
+  return null
+}
+
 function getCatalog(page: Page): GiftCatalog {
   let catalog = catalogs.get(page)
   if (catalog) {
@@ -96,8 +143,9 @@ function warnUnmatchedBadges(channel: string, user: string, badges: string[] | u
 
 export const hook: PlatformHookScript = {
   async openRoom(page: Page, roomUrl: string): Promise<void> {
-    // 先挂礼物图鉴监听，再导航（图鉴响应在页面加载期就会到达）
+    // 先挂礼物图鉴与状态监听，再导航（相关响应在页面加载期就会到达）
     getCatalog(page)
+    watchRoomEnter(page)
     await page.goto(roomUrl, { waitUntil: 'domcontentloaded', timeout: 60000 })
     await page
       .locator('[class*="webcast-chatroom___list"]')
@@ -107,6 +155,13 @@ export const hook: PlatformHookScript = {
   },
 
   async detectLiveStatus(page: Page): Promise<LiveStatus> {
+    // 优先用页面自身 room/web/enter 响应判定（request 数据，比文本标记可靠）
+    const signal = enterSignals.get(page)
+    const byRequest = mapRoomStatus(signal?.roomStatus)
+    if (byRequest) {
+      return byRequest
+    }
+    // DOM 兜底：enter 响应未捕获 / 状态取值未覆盖（如下播后页面已切换、状态字段待补充）
     const text = await page.evaluate(() => (document.body?.innerText ?? '').slice(0, 4000))
     if (OFFLINE_MARKERS.some((m) => text.includes(m))) {
       return 'offline'

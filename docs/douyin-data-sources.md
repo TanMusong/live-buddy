@@ -8,11 +8,12 @@
 - **顶层结构**：`data.{data, enter_room_id, extra, user, qrcode_url, enter_mode, room_status, partition_road_map, similar_rooms, shark_decision_conf, web_stream_url, login_lead, auth_cert_info}`
 - 已知要点：
   - `data.user`：**主播**（实测昵称与页面主播名一致；`avatar_thumb/…` 头像 URL、`id_str`、`sec_uid`）——主播头像取这里（服务端下载缓存，前端不直接请求平台图）
-  - `data.data`：实测为空对象（房间核心信息不在这里；房间列表式信息在 `webcast/feed/`，其条目含 `owner{...}`）
+  - `data.data`：**房间对象数组**（早期记录「为空」已过时）——`data.data[0]` 含 `id_str/title/user_count_str/cover/status/status_str` 等；**`status` 为房间状态**（双房间单次抓包实测：2=直播中、4=已结束；未覆盖取值回退 DOM 判定）
+  - `data.web_stream_url`：拉流地址结构，**仅开播房间返回**（实测已结束房间无此字段）
+  - `data.room_status`：顶层房间状态（实测直播中=0、已结束=2；语义待更多样本，仅作辅助）
   - `qrcode_url` / `login_lead`：登录引导相关
-  - `web_stream_url`：拉流地址结构
-  - `room_status` / `enter_room_id`：房间状态与 id
-- **后期用途**：房间基础信息（主播/标题/在线数/分享）、开播状态判断辅助、流地址、登录引导展示等
+  - `web_stream_url` / `login_lead` / `auth_cert_info`：拉流、登录引导
+- **开播状态判定**（已接入 `platforms/douyin/hook.detectLiveStatus`）：优先 `data.data[0].status`（被动观测页面自身请求），DOM 文本标记（直播已结束/正在直播/聊天区）兜底
 
 ## 2. 其他已验证数据源
 
