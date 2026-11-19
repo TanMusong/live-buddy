@@ -101,13 +101,19 @@ function watchRoomEnter(page: Page): void {
           parsed as { data?: { data?: unknown; web_stream_url?: unknown; user?: unknown } }
         )?.data
         const room = Array.isArray(data?.data) ? (data.data[0] as Record<string, unknown>) : null
-        enterSignals.set(page, {
+        const signal = {
           roomStatus: typeof room?.status === 'number' ? room.status : undefined,
           hasStreamUrl: Boolean(data?.web_stream_url),
           title:
             typeof room?.title === 'string' && room.title.trim() ? room.title.trim() : undefined,
           anchorAvatarUrl: pickAvatarUrl(data?.user)
-        })
+        }
+        enterSignals.set(page, signal)
+        // 证据点：进房响应（request）到达即记录——若下播时页面会重发该请求，
+        // 这里能直接看到 status 翻转，下播监听即可完全走 request
+        console.log(
+          `[douyin] 进房响应: status=${signal.roomStatus ?? '—'} 流=${signal.hasStreamUrl ? '有' : '无'} title=${signal.title ?? '—'}`
+        )
       })
       .catch(() => undefined)
   })
