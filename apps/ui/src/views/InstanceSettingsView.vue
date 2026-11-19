@@ -96,6 +96,7 @@ const dirty = computed(() => {
 })
 
 const runStatus = computed(() => instance.value?.runStatus ?? 'created')
+const isInitializing = computed(() => runStatus.value === 'initializing')
 const canLogin = computed(
   () => runStatus.value === 'created' || runStatus.value === 'login_expired'
 )
@@ -421,12 +422,18 @@ async function removeInstance(): Promise<void> {
         </p>
       </div>
       <div class="head-actions">
-        <button v-if="canLogin" class="lb-btn lb-btn-primary" @click="openLogin">登录</button>
-        <button v-else-if="isLoggingIn" class="lb-btn" disabled>登录中</button>
-        <button v-if="canLogout" class="lb-btn" @click="logout">注销登录</button>
-        <button v-if="canPause" class="lb-btn" @click="pauseInstance">暂停</button>
-        <button v-if="canResume" class="lb-btn" @click="resumeInstance">恢复</button>
-        <button class="lb-btn lb-btn-danger" @click="removeInstance">删除</button>
+        <template v-if="isInitializing">
+          <!-- 初始化中：仅显示不可点击的登录，隐藏删除/暂停等操作 -->
+          <button class="lb-btn" disabled>登录</button>
+        </template>
+        <template v-else>
+          <button v-if="canLogin" class="lb-btn lb-btn-primary" @click="openLogin">登录</button>
+          <button v-else-if="isLoggingIn" class="lb-btn" disabled>登录中</button>
+          <button v-if="canLogout" class="lb-btn" @click="logout">注销登录</button>
+          <button v-if="canPause" class="lb-btn" @click="pauseInstance">暂停</button>
+          <button v-if="canResume" class="lb-btn" @click="resumeInstance">恢复</button>
+          <button class="lb-btn lb-btn-danger" @click="removeInstance">删除</button>
+        </template>
       </div>
     </div>
 

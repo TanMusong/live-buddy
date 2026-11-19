@@ -2,14 +2,22 @@
  * 监控实例的运行状态（实例自身生命周期）。
  * 与直播间的开播状态（LiveStatus）相互独立，分开管理。
  *
+ * - initializing: 创建中（浏览器启动中，不可操作）
  * - created: 创建完成、未登录
  * - logging_in: 登录中（二维码已展示，等待扫码）
- * - running: 正在运行（按刷新间隔自动刷新直播间）
- * - paused: 暂停（语义依开播状态：未开播→暂停自动刷新；开播→暂停自动回复）
+ * - running: 正在运行（未开播按间隔刷新直播间；开播执行功能逻辑）
+ * - paused: 暂停（语义依开播状态：未开播→暂停自动刷新；开播→暂停功能逻辑）
  * - login_expired: 登录失效（自动刷新已暂停，需重新登录）
  */
 export type InstanceRunStatus =
-  'created' | 'logging_in' | 'running' | 'paused' | 'login_expired' | 'error' | 'stopped'
+  | 'initializing'
+  | 'created'
+  | 'logging_in'
+  | 'running'
+  | 'paused'
+  | 'login_expired'
+  | 'error'
+  | 'stopped'
 
 /** 直播间开播状态 */
 export type LiveStatus = 'unknown' | 'live' | 'offline'

@@ -71,9 +71,9 @@ docker/           Dockerfile 与 compose
 ## 5. 核心业务概念
 
 - **监控实例（MonitorInstance）**：最小运行单元 = 一个平台账号 + 一个直播间 + 一份独立浏览器 Profile；创建时指定平台、直播间 URL、刷新间隔（`refreshIntervalSec`）。
-- **运行状态（InstanceRunStatus）**：`created（未登录）→ logging_in（扫码中）→ running ⇄ paused`，`running/paused → login_expired（登录失效，暂停自动刷新）`；迁移合法性在 `MonitorInstanceManager` 中校验。
-- **暂停语义**：未开播时暂停 = 暂停自动刷新；开播中暂停 = 暂停自动回复（由运行时编排执行）。
-- **开播状态（LiveStatus）**：`unknown / live / offline`，由 hook 脚本检测，与运行状态无关。界面展示为组合状态：未登录 / 暂停 / 运行且直播中 / 运行且未开播 / 登录失效 / 错误。
+- **运行状态（InstanceRunStatus）**：`initializing（浏览器初始化）→ created（未登录）→ logging_in（扫码中）→ running ⇄ paused/stopped（同语义）`，`running/paused → login_expired（登录失效，停自动刷新并停页）`；迁移合法性在 `MonitorInstanceManager` 中校验。
+- **暂停语义**（InstanceRunner 执行）：未开播时暂停 = 暂停自动刷新；开播中暂停 = 暂停功能逻辑；两者均停页（about:blank）待命，恢复则重新导航到直播间。
+- **开播状态（LiveStatus）**：`unknown / live / offline`，由 hook 脚本检测（request 优先 + DOM 兜底），与运行状态无关。
 - **统一事件（LiveEvent）**：`kind + instanceId + timestamp + payload`，是平台脚本与自动化之间的唯一语言；登录二维码/扫码结果经 WebSocket 同步前端。
 - **平台脚本包（PlatformScriptPack）**：每平台一个目录，含 `login`（登录/二维码/登录失效识别）、`hook`（开播判定、消息监听）、`reply`（发弹幕）三份脚本；模板 `platforms/template/`。
 - **登录流程**：`login/flow.ts` 编排——进登录页 → 轮询捕获二维码（自动刷新即重发事件）→ 扫码成功取用户名 / 失败提示前端。
@@ -142,11 +142,11 @@ pnpm --filter @livebuddy/core db:generate   # 修改 schema 后生成迁移（�
 
 ## 10. 当前未实现 / 已知风险（如实告知，不要假设已完成）
 
-- 平台脚本：**douyin 的 login（扫码登录）与 hook 消息/事件捕获解析已实现**（D11/D14：聊天/进场/点赞/礼物，含礼物图鉴价值解析、进场合并）；**发送（reply/发弹幕）与其他全部平台尚未实现**；`isLoginExpired` 待随发送/自动化一起做。
+- 平台脚本：**douyin 的 login（扫码登录）与 hook 消息/事件捕获解析已实现**（D11/D14：聊天/进场/点赞/礼物，含礼物图鉴价值解析、进场合并）；登录失效识别走 request 数据（`isLoginExpired`）；**发送（reply/发弹幕）与其他全部平台尚未实现**。
 - douyin 页面改版会使登录选择器失效（fail-fast 抛错/返回 null），需回归 `platforms/douyin/login.ts`。
-- 登录后的自动刷新循环、暂停语义的运行时执行（未开播暂停刷新/开播暂停回复）尚未实现。
+- **运行时编排已实现**（D16，`runtime/instance-runner.ts`）：创建即启浏览器（含 `initializing` 态）、按间隔刷新网页、开播功能入口、直播间关闭事件回环、暂停/错误停页、登录失效停刷。
 - 扫码登录全流程已真机验证（二维码展示/过期自动刷新/扫码/跳转成功/用户名提取/Profile 保活）；`tools/login-lab.cjs` 是人工扫码测试工具。
-- 欢迎/感谢/轮播/AI 回复等自动化处理器尚未实现；**平台配置与程序设置的输入/显示/保存已实现**（D12/D13），但自动化执行尚未应用配置。实例创建/配置与程序设置均为**同风格设置页**（非弹窗，D15）；「关于」在设置页内。
+- 欢迎/感谢/轮播/AI 回复等**发送类**自动化处理器尚未实现（消息捕获→事件总线→事件日志已通）；**平台配置与程序设置的输入/显示/保存已实现**（D12/D13）。实例创建为**弹窗**、实例配置为设置页（D15）；「关于」在设置页内。
 - 实例日志的清理/滚动策略未定。
 - 完整管理后台页面（界面只有总览与关于两个骨架页）。
 - Electron 生产打包流程未执行（方案已定：electron-builder + ZIP，见 `apps/desktop/electron-builder.yml`）。

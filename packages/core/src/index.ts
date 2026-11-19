@@ -13,7 +13,7 @@ import { ensureAppPaths, resolveAppPaths, type AppPaths } from './paths'
 import { douyinPack } from './platforms/douyin'
 import { PlatformRegistry } from './platforms/registry'
 import { RuntimeConfigCache } from './runtime/config-cache'
-import { LiveMonitor } from './runtime/live-monitor'
+import { InstanceRunner } from './runtime/instance-runner'
 import { InstanceScriptRuntime } from './scripts/runtime'
 import { SettingsManager } from './settings/manager'
 
@@ -35,8 +35,8 @@ export interface Core {
   ai: AiClient
   /** 运行时配置同步：执行过程读取最新配置的统一入口 */
   runtimeConfig: RuntimeConfigCache
-  /** 开播状态监测（纯被动，只读页面 DOM） */
-  liveMonitor: LiveMonitor
+  /** 实例运行时编排（浏览器常开、按间隔刷新、开播功能、暂停/登录失效语义） */
+  runner: InstanceRunner
   /** 主播头像服务（服务端下载缓存，前端不直接请求平台 URL） */
   avatars: AvatarService
   /** 释放所有资源（关闭数据库、浏览器等） */
@@ -73,7 +73,7 @@ export function createCore(options: CreateCoreOptions = {}): Core {
   // 执行过程统一经 RuntimeConfigCache 读最新配置（D14）：保存即生效，无需重启实例
   const ai = new AiClient(() => runtimeConfig.getAppSettings())
   const avatars = new AvatarService(instances, browsers, platforms, paths.avatarsDir, events)
-  const liveMonitor = new LiveMonitor(instances, browsers, platforms, events, avatars, logs)
+  const runner = new InstanceRunner(instances, browsers, platforms, events, avatars, logs)
   const eventLogger = new EventLogger(logs, runtimeConfig, events)
 
   return {
@@ -92,10 +92,10 @@ export function createCore(options: CreateCoreOptions = {}): Core {
     settings,
     ai,
     runtimeConfig,
-    liveMonitor,
+    runner,
     avatars,
     async dispose() {
-      liveMonitor.stopAll()
+      runner.stopAll()
       await login.disposeAll()
       scripts.unbindAll()
       await browsers.stopAll()
@@ -120,7 +120,7 @@ export * from './logs/recorder'
 export * from './logs/event-logger'
 export * from './settings/manager'
 export * from './runtime/config-cache'
-export * from './runtime/live-monitor'
+export * from './runtime/instance-runner'
 export * from './ai/client'
 export * from './ai/event-message'
 export * from './platforms/douyin/gift-catalog'

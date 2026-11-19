@@ -17,7 +17,12 @@ export const hook: PlatformHookScript = {
     throw new Error('template 平台 hook 脚本未实现: detectLiveStatus')
   },
 
-  pageFacts(_page: Page): { title?: string; anchorAvatarUrl?: string; loginUsername?: string } {
+  pageFacts(_page: Page): {
+    title?: string
+    anchorAvatarUrl?: string
+    loginUsername?: string
+    loginExpired?: boolean
+  } {
     return {}
   },
 

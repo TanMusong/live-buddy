@@ -42,7 +42,7 @@ export interface PlatformLoginScript {
    * 可通过 emit 上报中间进度（如 login.scanned「已扫码待确认」）。
    */
   waitScanResult(page: Page, emit: PlatformEventEmitter): Promise<LoginScanResult>
-  /** 依据直播间页面 HTML 判断登录是否失效 */
+  /** 依据直播间页面 request 数据判断登录是否失效（user-info 响应形态） */
   isLoginExpired(page: Page): Promise<boolean>
 }
 
@@ -58,6 +58,8 @@ export interface RoomPageFacts {
   anchorAvatarUrl?: string
   /** 登录用户名（user-info 响应） */
   loginUsername?: string
+  /** 登录是否失效（user-info 返回错误形态） */
+  loginExpired?: boolean
 }
 
 export interface PlatformHookScript {

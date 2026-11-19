@@ -73,6 +73,8 @@ interface StatusView {
 
 function statusOf(instance: MonitorInstance): StatusView {
   switch (instance.runStatus) {
+    case 'initializing':
+      return { label: '初始化中', dot: 'blue-dot', desc: '正在启动浏览器…' }
     case 'created':
       return { label: '未登录', dot: 'gray-dot', desc: '待扫码登录' }
     case 'logging_in':
@@ -108,6 +110,8 @@ interface StateAction {
 
 function stateAction(runStatus: string): StateAction {
   switch (runStatus) {
+    case 'initializing':
+      return { label: '登录', icon: 'fa-right-to-bracket', kind: 'none', disabled: true }
     case 'created':
     case 'login_expired':
       return { label: '登录', icon: 'fa-right-to-bracket', kind: 'login', disabled: false }

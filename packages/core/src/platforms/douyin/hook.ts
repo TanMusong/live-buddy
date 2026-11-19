@@ -50,7 +50,14 @@ interface RoomEnterSignal {
 }
 
 /** 页面观测到的登录用户信息（user-info 请求） */
-const loginUserSignals = new WeakMap<Page, string>()
+interface LoginSignal {
+  /** 登录用户名（请求数据） */
+  nickname?: string
+  /** 登录是否失效（user-info 返回错误形态，或进房响应带登录引导） */
+  expired?: boolean
+}
+
+const loginUserSignals = new WeakMap<Page, LoginSignal>()
 
 const enterSignals = new WeakMap<Page, RoomEnterSignal>()
 const enterWatched = new WeakSet<Page>()
@@ -67,9 +74,17 @@ function watchRoomEnter(page: Page): void {
       void response
         .text()
         .then((body) => {
-          const nickname = pickNickname(JSON.parse(body) as unknown, 0)
+          const parsed: unknown = JSON.parse(body)
+          const nickname = pickNickname(parsed, 0)
+          const prev = loginUserSignals.get(page) ?? {}
           if (nickname) {
-            loginUserSignals.set(page, nickname)
+            loginUserSignals.set(page, { ...prev, nickname, expired: false })
+            return
+          }
+          // 仅 user/me 的错误形态判定登录失效；其余 user_info 类接口
+          // （如 get_sec_ts 的 {"message":"success"}）不作数，避免误判
+          if (/webcast\/user\/me\//.test(url)) {
+            loginUserSignals.set(page, { ...prev, expired: true })
           }
         })
         .catch(() => undefined)
@@ -248,12 +263,19 @@ export const hook: PlatformHookScript = {
     return 'unknown'
   },
 
-  pageFacts(page: Page): { title?: string; anchorAvatarUrl?: string; loginUsername?: string } {
+  pageFacts(page: Page): {
+    title?: string
+    anchorAvatarUrl?: string
+    loginUsername?: string
+    loginExpired?: boolean
+  } {
     const enter = enterSignals.get(page)
+    const login = loginUserSignals.get(page)
     return {
       title: enter?.title,
       anchorAvatarUrl: enter?.anchorAvatarUrl,
-      loginUsername: loginUserSignals.get(page)
+      loginUsername: login?.nickname,
+      loginExpired: login?.expired
     }
   },
   async subscribeMessages(page: Page, emit: PlatformEventEmitter): Promise<() => void> {
@@ -408,6 +430,8 @@ export const hook: PlatformHookScript = {
             roomStatus: 4,
             hasStreamUrl: false
           })
+          // 上报「直播间关闭」事件（运行时据此回到按间隔刷新网页的循环）
+          emit({ kind: 'live.status_changed', payload: { liveStatus: 'offline' } })
         }
         return
       }

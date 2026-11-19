@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import type { Frame, Page, Response } from 'playwright'
+import { hook } from './hook'
 import type {
   LoginScanResult,
   PlatformEventEmitter,
@@ -210,9 +211,9 @@ export const login: PlatformLoginScript = {
     })
   },
 
-  async isLoginExpired(_page: Page): Promise<boolean> {
-    // 直播间页面的登录失效识别属于直播间网页处理逻辑，待实现
-    throw new Error('douyin 登录失效检测尚未实现（直播间网页处理待实现）')
+  async isLoginExpired(page: Page): Promise<boolean> {
+    // 登录失效识别走 request 数据（user-info 响应形态），观测缓存在 hook 的 pageFacts 中
+    return hook.pageFacts(page).loginExpired ?? false
   }
 }
 

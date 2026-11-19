@@ -26,8 +26,10 @@ export interface CreateInstanceInput {
 const DEFAULT_REFRESH_INTERVAL_SEC = 30
 
 const RUN_STATUS_TRANSITIONS: Record<InstanceRunStatus, InstanceRunStatus[]> = {
+  // 初始化中（浏览器启动）：成功后进入未登录；失败进错误
+  initializing: ['created', 'error', 'stopped'],
   // 创建完成（未登录）→ 启动登录流程
-  created: ['logging_in', 'stopped'],
+  created: ['logging_in', 'stopped', 'error'],
   // 登录中：扫码成功进入运行；扫码失败退回未登录；用户可直接停止
   logging_in: ['running', 'created', 'stopped'],
   // 运行中：可暂停；刷新时检测到登录失效；出错；停止
@@ -77,7 +79,7 @@ export class MonitorInstanceManager {
       accountLabel: input.accountLabel ?? '',
       loginUsername: '',
       platformConfig: defaultConfig ? JSON.stringify(defaultConfig) : null,
-      runStatus: 'created' as const,
+      runStatus: 'initializing' as const,
       liveStatus: 'unknown' as const,
       createdAt: now,
       updatedAt: now

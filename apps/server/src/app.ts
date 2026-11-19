@@ -86,8 +86,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   })
 
   registerRoutes(app)
-  // 开播状态监测：为运行中的实例开启纯被动检测（页面 DOM 只读）
-  core.liveMonitor.startForRunning()
+  // 实例运行时编排：浏览器常开（全部实例），运行中的进入直播间循环
+  core.runner.startAll()
 
   if (options.serveStatic) {
     const staticDir = options.staticDir ?? path.resolve(__dirname, '..', '..', 'ui', 'dist')
@@ -146,7 +146,9 @@ function registerRoutes(app: FastifyInstance): void {
       throw new AppError(`未知平台: ${body.platform}`, 400)
     }
     const created = app.core.instances.create(body)
-    app.core.logs.append(created.id, '实例已创建')
+    app.core.logs.append(created.id, '实例已创建，浏览器初始化中')
+    // 后台启动浏览器（初始化状态→未登录），创建接口不等待
+    void app.core.runner.initialize(created.id)
     reply.code(201)
     return created
   })
@@ -183,7 +185,7 @@ function registerRoutes(app: FastifyInstance): void {
     await app.core.login.disposeInstance(id)
     app.core.instances.remove(id)
     app.core.runtimeConfig.dropInstance(id)
-    app.core.liveMonitor.unwatch(id)
+    app.core.runner.detach(id)
     reply.code(204)
     return null
   })
