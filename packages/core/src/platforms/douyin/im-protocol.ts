@@ -90,9 +90,15 @@ function readFields(buf: Buffer): Field[] {
       fields.push({ field, wire, value: buf.subarray(pos, end) })
       pos = end
     } else if (wire === 5) {
+      if (pos + 4 > buf.length) {
+        break
+      }
       fields.push({ field, wire, value: buf.readUInt32LE(pos) })
       pos += 4
     } else if (wire === 1) {
+      if (pos + 8 > buf.length) {
+        break
+      }
       fields.push({ field, wire, value: buf.readBigUInt64LE(pos) })
       pos += 8
     } else {
@@ -183,21 +189,25 @@ function decodeLike(payload: Buffer): ImEvent | null {
   }
 }
 
-/** 诊断用字段摘要（礼物消息结构比对/解码失败时输出，供字段号校准） */
+/** 诊断用字段摘要（礼物消息结构比对/解码失败时输出，供字段号校准）；绝不抛错 */
 function describeFields(buf: Buffer, depth = 0): string {
-  const parts: string[] = []
-  for (const f of readFields(buf).slice(0, 18)) {
-    let v: string
-    if (Buffer.isBuffer(f.value)) {
-      const preview = f.value.subarray(0, 32).toString('utf8')
-      const printable = f.value.length <= 48 && /^[\x20-\x7e一-鿿]+$/.test(preview)
-      v = `bytes(${f.value.length})${printable ? `="${preview}"` : ''}${depth < 2 ? ' ' + describeFields(f.value, depth + 1) : ''}`
-    } else {
-      v = String(f.value)
+  try {
+    const parts: string[] = []
+    for (const f of readFields(buf).slice(0, 18)) {
+      let v: string
+      if (Buffer.isBuffer(f.value)) {
+        const preview = f.value.subarray(0, 32).toString('utf8')
+        const printable = f.value.length <= 48 && /^[\x20-\x7e一-鿿]+$/.test(preview)
+        v = `bytes(${f.value.length})${printable ? `="${preview}"` : ''}${depth < 2 ? ' ' + describeFields(f.value, depth + 1) : ''}`
+      } else {
+        v = String(f.value)
+      }
+      parts.push(`#${f.field}w${f.wire}=${v}`)
     }
-    parts.push(`#${f.field}w${f.wire}=${v}`)
+    return parts.join(' ')
+  } catch {
+    return '<unparseable>'
   }
-  return parts.join(' ')
 }
 
 /** 从疑似礼物结构中挑一个「像礼物名」的字符串（非 URL、不含控制字符、长度合理） */
@@ -306,8 +316,11 @@ export function parseImBatch(buf: Buffer): ImEvent[] {
         events.push(event)
       }
       if (type === 'WebcastGiftMessage') {
-        // 每条礼物消息都留结构日志（成对到达，供比对判别属性/字段号校准）
-        console.warn(`[douyin] 礼物消息结构: ${describeFields(payload)}`)
+        // 每条礼物消息都留结构日志（成对到达，供比对判别属性/字段号校准）；
+        // 附原始 hex 以便离线完整解析
+        console.warn(
+          `[douyin] 礼物消息结构: ${describeFields(payload)} HEX=${payload.toString('hex')}`
+        )
         if (!event || !event.user.nickname) {
           console.warn('[douyin] WebcastGiftMessage 未产出事件')
         }
