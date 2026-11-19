@@ -24,7 +24,9 @@ const OFFLINE_MARKERS = ['直播已结束', '已结束直播', '主播已下播'
 const LIVE_MARKERS = ['正在直播', '直播中']
 
 /** 每个页面的礼物图鉴（响应监听只挂一次） */
-const catalogs = new WeakMap<Page, GiftCatalog>()
+/** 礼物图鉴（进程内共享：任一页面抓到 gift/list 即全体受益；响应监听每页只挂一次） */
+const sharedCatalog = new GiftCatalog()
+const catalogWatched = new WeakSet<Page>()
 
 /** 页面观测到的 room/web/enter 状态快照（被动观测，随页面自身请求刷新） */
 interface RoomEnterSignal {
@@ -74,30 +76,27 @@ function mapRoomStatus(status: number | undefined): LiveStatus | null {
 }
 
 function getCatalog(page: Page): GiftCatalog {
-  let catalog = catalogs.get(page)
-  if (catalog) {
-    return catalog
-  }
-  catalog = new GiftCatalog()
-  catalogs.set(page, catalog)
-  const onResponse = (response: Response): void => {
-    const url = response.url()
-    if (!/webcast\/gift\/(list|exhibition)/.test(url)) {
-      return
+  if (!catalogWatched.has(page)) {
+    catalogWatched.add(page)
+    const onResponse = (response: Response): void => {
+      const url = response.url()
+      if (!/webcast\/gift\/(list|exhibition)/.test(url)) {
+        return
+      }
+      void response
+        .text()
+        .then((body) => {
+          if (url.includes('exhibition')) {
+            sharedCatalog.loadFromExhibitionResponse(body)
+          } else {
+            sharedCatalog.loadFromGiftListResponse(body)
+          }
+        })
+        .catch(() => undefined)
     }
-    void response
-      .text()
-      .then((body) => {
-        if (url.includes('exhibition')) {
-          catalog.loadFromExhibitionResponse(body)
-        } else {
-          catalog.loadFromGiftListResponse(body)
-        }
-      })
-      .catch(() => undefined)
+    page.on('response', onResponse)
   }
-  page.on('response', onResponse)
-  return catalog
+  return sharedCatalog
 }
 
 /** 礼物图鉴可能晚于事件到达：短轮询等待解析结果 */
@@ -311,19 +310,22 @@ export const hook: PlatformHookScript = {
           publishLike(event.user.nickname, event.count, event.user.level, event.user.fanLevel)
           break
         case 'gift': {
-          // giftId 字段号尚待礼物样本校准：图鉴校验通过才采用，否则走 DOM 兜底
+          // giftId 字段号尚待礼物样本校准：图鉴命中取准确名称/价值；
+          // 未命中则用消息自带名称兜底发出（不猜价值），并留日志供校准
           const info = event.giftId !== undefined ? catalog.getById(event.giftId) : undefined
-          if (info) {
-            publishGift(
-              event.user.nickname,
-              info.name,
-              event.count,
-              info.value,
-              info.id,
-              event.user.level,
-              event.user.fanLevel
-            )
-          }
+          const name = info?.name ?? event.giftName ?? '礼物'
+          console.log(
+            `[douyin] 礼物消息 im: user=${event.user.nickname} giftId=${event.giftId ?? '—'} name=${name} count=${event.count} 图鉴=${info ? `${info.name}/${info.value}钻` : '未命中'}`
+          )
+          publishGift(
+            event.user.nickname,
+            name,
+            event.count,
+            info?.value,
+            info?.id ?? event.giftId,
+            event.user.level,
+            event.user.fanLevel
+          )
           break
         }
       }
@@ -349,6 +351,9 @@ export const hook: PlatformHookScript = {
             imageUrls: raw.imageUrls ?? [],
             name: raw.giftName
           }).then((resolved) => {
+            console.log(
+              `[douyin] 礼物消息 dom: user=${raw.user} rawName=${raw.giftName ?? '—'} resolved=${resolved.name ?? '—'} value=${resolved.value ?? '—'}`
+            )
             publishGift(
               raw.user,
               resolved.name ?? raw.giftName ?? '礼物',

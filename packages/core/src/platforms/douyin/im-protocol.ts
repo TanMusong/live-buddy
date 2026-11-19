@@ -38,6 +38,8 @@ export type ImEvent =
       msgId: string
       user: ImUser
       giftId?: number
+      /** 消息自带礼物名（图鉴未命中时的兜底展示名） */
+      giftName?: string
       count: number
     }
 
@@ -181,25 +183,85 @@ function decodeLike(payload: Buffer): ImEvent | null {
   }
 }
 
+/** 诊断用字段摘要（礼物解码失败时输出，供校准字段号） */
+function describeFields(buf: Buffer, depth = 0): string {
+  const parts: string[] = []
+  for (const f of readFields(buf).slice(0, 14)) {
+    const v = Buffer.isBuffer(f.value)
+      ? `bytes(${f.value.length})${depth < 1 ? ' ' + describeFields(f.value, depth + 1) : ''}`
+      : String(f.value)
+    parts.push(`#${f.field}w${f.wire}=${v}`)
+  }
+  return parts.join(' ')
+}
+
+/** 从疑似礼物结构中挑一个「像礼物名」的字符串（非 URL、不含控制字符、长度合理） */
+function pickGiftName(candidates: Array<string | undefined>): string | undefined {
+  for (const s of candidates) {
+    const t = s?.trim()
+    if (!t || t.length > 24 || /^https?:/i.test(t)) {
+      continue
+    }
+    let hasControl = false
+    for (let i = 0; i < t.length; i++) {
+      if (t.charCodeAt(i) < 32) {
+        hasControl = true
+        break
+      }
+    }
+    if (!hasControl) {
+      return t
+    }
+  }
+  return undefined
+}
+
 /**
- * 礼物解码（字段号按协议家族惯例，待真实礼物样本校准）：
- * User#2；giftId#3；combo/重复计数常见于 #5~#7——此处取 #5（缺省 1）。
- * 调用侧必须用礼物图鉴校验 giftId，校验失败时回退 DOM 解析。
+ * 礼物解码（真实样本已校准，2026-11 小心心 实测）：
+ * - giftId = payload #2（varint；对照图鉴 463=小心心/1钻 确认）
+ * - User 在 payload #7（uid#1/短号#2/昵称#3/徽章#9/…；#2 不是用户）
+ * - 数量取 #4/#5/#6 兜底（×1 样本三者同为 1，combo 多份时取首个非零）
+ * 调用侧用礼物图鉴按 giftId 取准确名称/价值；未命中时用消息自带名称兜底（不猜价值）。
  */
 function decodeGift(payload: Buffer): ImEvent | null {
   const fields = readFields(payload)
-  const user = decodeUser(bytesOf(fields.find((f) => f.field === 2)) ?? Buffer.alloc(0))
+  // 用户：优先 #7，其余字节字段里找「能解出昵称」的用户消息兜底
+  let user = decodeUser(bytesOf(fields.find((f) => f.field === 7)) ?? Buffer.alloc(0))
   if (!user) {
+    for (const f of fields) {
+      const bytes = bytesOf(f)
+      if (bytes) {
+        const candidate = decodeUser(bytes)
+        if (candidate) {
+          user = candidate
+          break
+        }
+      }
+    }
+  }
+  if (!user) {
+    console.warn('[douyin] 礼物消息缺少用户字段，无法解码 payload: ' + describeFields(payload))
     return null
   }
-  const giftId = valueOf(fields.find((f) => f.field === 3))
+  const giftId =
+    valueOf(fields.find((f) => f.field === 2)) ?? valueOf(fields.find((f) => f.field === 3))
   const count =
-    valueOf(fields.find((f) => f.field === 5)) || valueOf(fields.find((f) => f.field === 7)) || 1
+    valueOf(fields.find((f) => f.field === 4)) ||
+    valueOf(fields.find((f) => f.field === 5)) ||
+    valueOf(fields.find((f) => f.field === 6)) ||
+    1
+  // 消息自带礼物名兜底（图鉴未命中时用）：跳过用户消息内部，找尾部礼物区域的短文本
+  const struct = bytesOf(fields.find((f) => f.field === 3))
+  let giftName = struct ? pickGiftName(readFields(struct).map((f) => stringOf(f))) : undefined
+  giftName =
+    giftName ??
+    pickGiftName(fields.filter((f) => f.field !== 7 && f.field !== 1).map((f) => stringOf(f)))
   return {
     type: 'gift',
     msgId: decodeCommon(payload).msgId,
     user,
     ...(giftId !== undefined ? { giftId } : {}),
+    ...(giftName !== undefined ? { giftName } : {}),
     count
   }
 }
@@ -237,6 +299,9 @@ export function parseImBatch(buf: Buffer): ImEvent[] {
       const event = decoder(payload)
       if (event && event.user.nickname) {
         events.push(event)
+      } else if (type === 'WebcastGiftMessage') {
+        // 礼物消息绝不静默：解码不出事件时输出结构摘要供字段号校准
+        console.warn(`[douyin] WebcastGiftMessage 未产出事件 payload: ${describeFields(payload)}`)
       }
     } catch {
       // 单条损坏不影响整批
