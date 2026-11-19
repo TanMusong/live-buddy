@@ -22,6 +22,8 @@ export interface MonitorInstance {
   platform: string
   /** 直播间房间号（数据只存 id，链接在需要处现拼） */
   roomId: string
+  /** 直播间名称（页面 request 数据观测，开播时展示；非主播名） */
+  roomTitle: string
   /** 直播间自动刷新间隔（秒） */
   refreshIntervalSec: number
   /** 平台账号展示名（可手动填写） */

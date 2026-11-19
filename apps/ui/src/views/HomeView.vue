@@ -7,6 +7,7 @@ import { api } from '@/api/client'
 import { useAppStore } from '@/stores/app'
 import { useLoginStore } from '@/stores/login'
 import { openRoom, roomLabel } from '@/utils/room'
+import CreateInstanceDialog from '@/components/CreateInstanceDialog.vue'
 import LoginQrDialog from '@/components/LoginQrDialog.vue'
 
 const store = useAppStore()
@@ -14,6 +15,7 @@ const loginStore = useLoginStore()
 const router = useRouter()
 
 const loginVisible = ref(false)
+const createVisible = ref(false)
 
 // 工具栏：状态 Tab / 搜索 / 平台筛选
 const statusTab = ref<'all' | 'running' | 'paused'>('all')
@@ -85,7 +87,7 @@ function statusOf(instance: MonitorInstance): StatusView {
       }
     case 'running':
       return instance.liveStatus === 'live'
-        ? { label: '运行且直播中', dot: 'green-dot', desc: '已连接' }
+        ? { label: '正在执行', dot: 'green-dot', desc: instance.roomTitle || '已连接' }
         : { label: '待机', dot: 'amber-dot', desc: '等待开播' }
     case 'login_expired':
       return { label: '登录失效', dot: 'red-dot', desc: '需重新登录' }
@@ -204,7 +206,7 @@ async function changeRunState(id: string, op: 'pause' | 'resume'): Promise<void>
         <h1 class="title">直播实例</h1>
         <div class="subtitle">管理直播间连接与自动化运行状态</div>
       </div>
-      <button class="lb-btn lb-btn-primary" @click="router.push('/instances/new')">
+      <button class="lb-btn lb-btn-primary" @click="createVisible = true">
         <i class="fa-solid fa-plus"></i>
         创建实例
       </button>
@@ -373,6 +375,10 @@ async function changeRunState(id: string, op: 'pause' | 'resume'): Promise<void>
       </div>
     </section>
 
+    <CreateInstanceDialog
+      v-model="createVisible"
+      @created="(inst) => router.push(`/instances/${inst.id}`)"
+    />
     <LoginQrDialog v-model="loginVisible" @retry="retryLogin" @succeeded="store.refresh()" />
   </div>
 </template>

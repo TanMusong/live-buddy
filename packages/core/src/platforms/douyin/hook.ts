@@ -34,6 +34,8 @@ interface RoomEnterSignal {
   roomStatus?: number
   /** data.web_stream_url 是否存在（实测仅开播房间返回） */
   hasStreamUrl?: boolean
+  /** data.data[0].title：直播间名称（非主播名） */
+  title?: string
 }
 
 const enterSignals = new WeakMap<Page, RoomEnterSignal>()
@@ -57,7 +59,9 @@ function watchRoomEnter(page: Page): void {
         const room = Array.isArray(data?.data) ? (data.data[0] as Record<string, unknown>) : null
         enterSignals.set(page, {
           roomStatus: typeof room?.status === 'number' ? room.status : undefined,
-          hasStreamUrl: Boolean(data?.web_stream_url)
+          hasStreamUrl: Boolean(data?.web_stream_url),
+          title:
+            typeof room?.title === 'string' && room.title.trim() ? room.title.trim() : undefined
         })
       })
       .catch(() => undefined)
@@ -173,6 +177,10 @@ export const hook: PlatformHookScript = {
       return 'live'
     }
     return 'unknown'
+  },
+
+  roomTitle(page: Page): string | undefined {
+    return enterSignals.get(page)?.title
   },
 
   async subscribeMessages(page: Page, emit: PlatformEventEmitter): Promise<() => void> {

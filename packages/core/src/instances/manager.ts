@@ -72,6 +72,7 @@ export class MonitorInstanceManager {
       name: input.name,
       platform: input.platform,
       roomId: input.roomId,
+      roomTitle: '',
       refreshIntervalSec: input.refreshIntervalSec ?? DEFAULT_REFRESH_INTERVAL_SEC,
       accountLabel: input.accountLabel ?? '',
       loginUsername: '',
@@ -126,6 +127,11 @@ export class MonitorInstanceManager {
   /** 更新实例基础设置（名称、刷新间隔等）；持久化一律以实例 id 为准，名称仅作展示 */
   updateBasics(id: string, patch: { name?: string; refreshIntervalSec?: number }): MonitorInstance {
     return this.applyPatch(id, patch)
+  }
+
+  /** 记录观测到的直播间名称（不发事件；随下次状态广播/页面刷新对前端可见） */
+  setRoomTitle(id: string, roomTitle: string): void {
+    this.applyPatch(id, { roomTitle })
   }
 
   /** 读取实例的平台配置（结构随平台而异；未保存时返回平台默认配置） */
@@ -185,7 +191,7 @@ export class MonitorInstanceManager {
     patch: Partial<
       Pick<
         MonitorInstance,
-        'name' | 'runStatus' | 'liveStatus' | 'loginUsername' | 'refreshIntervalSec'
+        'name' | 'roomTitle' | 'runStatus' | 'liveStatus' | 'loginUsername' | 'refreshIntervalSec'
       >
     >
   ): MonitorInstance {
@@ -206,6 +212,7 @@ function toModel(row: InstanceRow): MonitorInstance {
     name: row.name,
     platform: row.platform,
     roomId: row.roomId,
+    roomTitle: row.roomTitle,
     refreshIntervalSec: row.refreshIntervalSec,
     accountLabel: row.accountLabel,
     loginUsername: row.loginUsername,

@@ -1,0 +1,1 @@
+ALTER TABLE `instances` ADD `room_title` text DEFAULT '' NOT NULL;

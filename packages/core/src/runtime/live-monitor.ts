@@ -89,6 +89,11 @@ export class LiveMonitor {
       const page = await this.ensureRoomPage(instance.id, instance.platform, instance.roomId)
       const pack = this.platforms.get(instance.platform)
       const status = await pack.hook.detectLiveStatus(page)
+      // 直播间名称（enter 响应观测）先落库，随后状态广播刷新时前端一并可见
+      const title = pack.hook.roomTitle(page)
+      if (title && title !== instance.roomTitle) {
+        this.instances.setRoomTitle(instanceId, title)
+      }
       if (status !== instance.liveStatus) {
         this.instances.setLiveStatus(instanceId, status)
       }

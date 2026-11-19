@@ -17,6 +17,10 @@ export const hook: PlatformHookScript = {
     throw new Error('template 平台 hook 脚本未实现: detectLiveStatus')
   },
 
+  roomTitle(_page: Page): string | undefined {
+    return undefined
+  },
+
   async subscribeMessages(_page: Page, _emit: PlatformEventEmitter): Promise<() => void> {
     throw new Error('template 平台 hook 脚本未实现: subscribeMessages')
   }

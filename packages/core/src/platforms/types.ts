@@ -55,6 +55,8 @@ export interface PlatformHookScript {
   openRoom(page: Page, roomUrl: string): Promise<void>
   /** 根据页面 HTML 判断主播是否开播 */
   detectLiveStatus(page: Page): Promise<LiveStatus>
+  /** 直播间名称（页面 request 数据观测，如 room/web/enter 的房间标题；非主播名） */
+  roomTitle(page: Page): string | undefined
   /** 订阅直播间消息并翻译为统一事件，返回取消订阅函数 */
   subscribeMessages(page: Page, emit: PlatformEventEmitter): Promise<() => void>
 }

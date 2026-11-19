@@ -10,12 +10,6 @@ export const router = createRouter({
       meta: { title: '直播实例' }
     },
     {
-      path: '/instances/new',
-      name: 'instance-new',
-      component: () => import('../views/CreateInstanceView.vue'),
-      meta: { title: '创建实例' }
-    },
-    {
       path: '/instances/:id',
       name: 'instance-settings',
       component: () => import('../views/InstanceSettingsView.vue'),
