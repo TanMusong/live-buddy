@@ -386,7 +386,7 @@ async function removeInstance(): Promise<void> {
 </script>
 
 <template>
-  <div v-if="instance && config">
+  <div v-if="instance && config" class="instance-page" :class="{ 'fill-mode': tab !== 'config' }">
     <div class="page-head">
       <div>
         <h1>{{ instance.name }}</h1>
@@ -694,7 +694,7 @@ async function removeInstance(): Promise<void> {
       </section>
     </div>
 
-    <div v-if="tab === 'events'" class="settings-card">
+    <div v-if="tab === 'events'" class="settings-card log-card">
       <div v-if="eventLogs.length === 0" class="card-body">
         <div class="setting-row">
           <div class="setting-copy">
@@ -713,7 +713,7 @@ async function removeInstance(): Promise<void> {
       </div>
     </div>
 
-    <div v-if="tab === 'logs'" class="settings-card">
+    <div v-if="tab === 'logs'" class="settings-card log-card">
       <div v-if="logs.length === 0" class="card-body">
         <div class="setting-row">
           <div class="setting-copy">

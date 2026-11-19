@@ -286,6 +286,6 @@ onUnmounted(() => {
 .content {
   flex: 1;
   overflow: auto;
-  padding: 30px 34px 100px;
+  padding: 30px 34px 30px;
 }
 </style>

@@ -4,6 +4,8 @@
   grid-template-columns: 226px minmax(540px, 1fr);
   gap: 18px;
   align-items: start;
+  /* 底部给吸底保存栏留出净空（内容区底部留白 + 本预留 = 原 100px） */
+  padding-bottom: 70px;
 }
 
 .settings-nav {
@@ -309,6 +311,26 @@ textarea.field {
   text-overflow: ellipsis;
   white-space: nowrap;
   color: #d8dae3;
+}
+
+/* 事件/日志标签页：占满可视高度，列表区内部滚动（页面不滚） */
+.instance-page.fill-mode {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.instance-page.fill-mode .log-card {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.instance-page.fill-mode .log-card .card-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 /* 直播间地址：可点击，新窗口/系统浏览器打开 */
