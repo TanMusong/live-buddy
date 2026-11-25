@@ -2,15 +2,98 @@
 
 按时间倒序记录会影响全局的技术选择。变更技术栈前先在此补充记录。
 
+## D30. Windows 发布流水线：tag 触发 GitHub Actions（2026-11，用户要求）
+
+- **决策**：`.github/workflows/release-windows.yml` 在推送 **`vX.Y.Z` 格式 tag** 时构建 Windows ZIP 绿色免安装包并创建 GitHub Release：附件为 `LiveBuddy-win-<version>.zip`，Release 说明正文输出**本次构建的变更记录**（自上一 tag 以来的提交清单，首个 tag 则为全部提交，并附 compare 链接），同 tag 重跑则覆盖附件与说明。版本号以 **tag 为准**（打包时经 `-c.extraMetadata.version` 写入，产物名随 tag，不依赖 package.json 版本同步）。本地打包入口 `pnpm --filter @livebuddy/desktop package:win`（先 `copy:ui` 拷贝 `apps/ui/dist` → `apps/desktop/ui/dist`，再 electron-builder）。
+- **原因**：发布与 tag 绑定可追溯、可重放；变更记录取自 git 历史，不依赖 PR 工作流（本仓库以直推提交为主）；版本单一来源（tag）避免产物名与 tag 不一致。
+- **影响**：electron-builder 26 进入 `apps/desktop` devDependencies，`npmRebuild: false`（D1 预编译产物无需重编译）；`better-sqlite3` 经 `asarUnpack` 落盘（原生模块），UI 产物与迁移 SQL 随包分发（D6/D9 落地并本地冒烟验证：空目录建库 10 个迁移全应用、令牌门禁 403、界面 200）；`electron-winstaller`（electron-builder 传递依赖，仅 Squirrel/NSIS 目标需要）在 `pnpm-workspace.yaml` `allowBuilds` 中**显式拒绝**（`false`），白名单仍只放行四包；工作流在 CI 上**尚未实跑**（首推 tag 时验证）。
+
+## D29. API 端口固定/区间与访问令牌门禁（2026-11，用户确认）
+
+- **决策**：`LB_API_PORT` 支持固定端口（`3789`）或区间随机（`40000-40999`，`resolveApiPort()` 统一解析，非法值启动即报错）。桌面**发布版**默认在 `40000-40999` 安全区间随机取端口（避开常用服务端口与 49152+ 系统临时端口区，占用换号重试），开发模式默认固定 3789（Vite 代理目标固定）。`LB_API_TOKEN` 存在时启用访问门禁（`app.ts` onRequest + WS 二次校验）：请求需带 `x-livebuddy-token` 头或 `lb_token` Cookie，`?token=` 引导路径换取 **HttpOnly Cookie** 后 302（令牌不留地址栏），无令牌一律 403（WS 不通过则 close 1008）。发布版启动时自动生成随机令牌，主窗口经 `?token=` 进入，**浏览器直连该端口被拒**；开发模式不设令牌保持浏览器可测。
+- **原因**：桌面端后端只允许本机应用窗口访问，避免局域网内他设备直接操作；端口随机降低碰撞与被扫描概率；开发期需要浏览器直连调试。
+- **影响**：`.env.example` 同步语义；docker 端维持 `LB_API_HOST=0.0.0.0` + 固定端口现状——**「docker 网页外部访问/子路径反代」一条经用户澄清整体忽略**（docker 是用户直连 server，不引入 web 分层）。
+
+## D28. 桌面 dev 数据目录统一到仓库根 data/（2026-11）
+
+- **决策**：`pnpm dev`（桌面端）在开发模式下、未显式设置 `LB_DATA_DIR` 时，默认指向**仓库根 `data/`**（`apps/desktop/src/main.ts` 启动后端前解析），与 `dev:server`/独立进程共享同一数据。显式 `LB_DATA_DIR` 仍最高优先。
+- **原因**：`pnpm --filter @livebuddy/desktop start` 的 cwd 是 `apps/desktop`，`LB_DATA_DIR` 默认值 `./data` 会解析到 `apps/desktop/data`，与根 `data/` 分家——桌面端看不到真实例，且旧库（迁移停在 0005）会在 0006 `ALTER TABLE instances ADD room_id text NOT NULL` 上抛错（SQLite 不允许对**有数据行**的表加无默认值的 NOT NULL 列），后端起不来、UI 连 3789 被拒。
+- **已知地雷**：迁移 0006 的 `ADD ... NOT NULL` 无默认值，只在**空表**上可执行（新建库无碍、已迁移库无碍）；仅「0005~0006 之间已写入数据」的旧库会中招。按 AGENTS §9 不手改已生成 SQL，保持原样（如需加固需用户确认打破该规则）。
+
+## D27. 跨房间消息不触发功能（2026-11，用户规范）
+
+- **决策**：连线「对方直播间」来的消息（跨房间消息）**不产出任何事件、不触发任何功能**（欢迎/点赞/感谢/对话/轮播/主播指令/事件日志均不触发），在 hook 入口整体拦截。
+- **判据（结构标记，不按图片 URL）**：User 徽章结构 `#8.#4` 名称 = **「对方直播间用户勋章」**（与 `room_follow_msg` 模板 key 同类的结构字段取值判定）；`decodeUser` 递归扫徽章位（#21/#57/#61/#78）置 `ImUser.crossRoom`。辅助观察项（未作判据）：消息顶层 `#17=1`、`User#57`（跨房间用户独有徽章位）。
+- **影响**：跨房间消息不进事件总线；本地调试日志留限流取证（前 3 条 + 每 50 条）。
+
+## D26. 匿名房间判定与脱敏称呼（2026-11，用户规范）
+
+- **进房判定匿名**：`room/web/enter` 的 `data.data[0].room_auth.UserCard === false` ⇒ 该房间开启匿名（2026-11 双直播房间对照实测：匿名房间 false、非匿名房间 true；下播房间进房为桩数据无 room_auth，判定以取到 room_auth 为准）。hook 进房时记入进房信号并广播（`chat/enter/like/gift/follow/share` 事件附 `anonymized: true`），`pageFacts.roomAnonymized` 同步暴露。
+- **消息策略（用户选定）**：匿名房间**照常发送**，但**称呼一律脱敏**为首字符+`***`（`maskUserName`，与服务端脱敏形态一致、可幂等叠加）；模板填充与 AI 提示词的 `{user}` 同步脱敏。事件载荷保留收到的原名（内部去重键照旧 userId 优先），仅出站文本脱敏。
+- **匿名房同用户判定/冷却（用户选定）**：匿名房全员共用占位 uid 111111，直接按 userId 判定会把全体匿名用户串成一人——身份键改走阶梯：**真 uid（非 111111）→ User#73 脱敏 id（实测每人唯一、跨消息稳定）→ secUid → 昵称兜底**（`identityKeyOf`，hook 归一后进事件 `userId`）。冷却/去重语义不变，仅键升级；非匿名房间照旧。已知边界：匿名房下「自己发的弹幕」过滤按 uid 比对登录 uid 可能失配（自我消息会进事件），影响面小（对话仅 @ 本机才回复）。
+
+## D25. 感谢关注/感谢分享与主播指令（2026-11，用户规范）
+
+- **关注/分享事件**：`WebcastSocialMessage` 按消息内**模板 key（结构标记）**判别（Common#8.1：`room_follow_msg`=关注 / `room_share_msg`=分享），产出 `follow.received` / `share.received`；消息组 `followThanks` / `shareThanks` 与点赞/礼物同构（开关/同用户冷却/模板/AI 提示词），程序设置补**默认消息模板与默认提示词**（提示词模板库现为六类：欢迎/感谢点赞/感谢礼物/感谢关注/感谢分享/回复）。事件分类仍一律结构标记，不按消息内容匹配。
+- **主播指令 `/stop`**：「是否主播」按 **uid 判定**——平台脚本给 `chat.message` 附 `fromAnchor`（与进房 `room/web/enter` 的 `data.user` 主播 uid 比对，身份字段含 `id_str`）；核心侧 `hostControl` 处理器精确匹配 `/stop`（用户指定命令字：去首尾空白后全等，不做前缀/模糊匹配）→ 实例置暂停，运行日志注明「由主播暂停」。主播消息绕过「自己发的弹幕不产出事件」过滤（自播场景下指令可达）。命令字匹配是用户明示的指令语义，不归入「事件禁止内容匹配」的约束范围。
+
+## D24. 监控页资源裁剪（2026-11，用户规范）
+
+- **决策**：BrowserContext 创建时经 route 拦截 **image / font / media** 资源（一律不下载）；Chromium 启动加 `--disable-gpu / --disable-extensions / --mute-audio / --disable-dev-shm-usage`。**必须走 route 拦截而非 blink `imagesEnabled=false`**——后者会连 `data:` URL 图片一起废掉，登录二维码（data: URL）就废了。**视口保持 1280×800 不可收窄**：实测 ≤1024 宽时 passport 登录弹层不再渲染扫码面板（疑似响应式断点），二维码捕获直接失效（2026-11 回归实测：1024×700 弹层永不出、1280×800 约 11 秒正常出码）。
+- **不受影响**：聊天文本与 WS 消息流、request 观测、URL 级识别（礼物图鉴 URI 哈希、头像 URL 取的是字符串而非像素）、扫码登录。
+- **实测**（同一直播间 A/B 各 15 秒，安静窗口）：拦截侧 image/media 全部拦截、WS 正常收帧；内存 986MB → 914MB。安静窗口可省的资源本就少（十几个图片、流无流量）；**开播 + 直播流 + 图片密集时收益显著更大**（流缓冲与图片是大头）。
+
+## D23. 消息模板与提示词通配符一致（2026-11，用户规范）
+
+- **决策**：同一功能的**消息模板**（非 AI 文案）与**用户提示词**（AI 事件模板）支持**同一套通配符**（同一数据映射、同一填充语义：`{key}` + `[...]` 可选段）：欢迎 `{user} {level} {fansLevel}`、感谢点赞 `{user} {level} {fansLevel} {count}`、感谢礼物 `{user} {fansLevel} {giftName} {count} {value}`、回复 `{user} {level} {fansLevel} {content}`（清单 `PROMPT_PLACEHOLDERS`）。轮播消息为纯文本广播（无用户事件），不支持通配符。
+- **原因**：同一功能的两条文案路径（模板 / AI）语义一致，用户不必记两套占位符。
+
+## D22. 欢迎「粉丝忽略等级门槛」（2026-11，用户规范）
+
+- **决策**：欢迎消息的等级门槛设置右侧新增勾选「粉丝忽略等级门槛」（`fansIgnoreLevelThreshold`，默认关）。**勾选后：粉丝等级 ≥ 1 的用户不判断等级门槛**（不看 `minLevel`，粉丝团用户一律欢迎）；未勾选时始终按 `minLevel` 判断。判定由欢迎处理器在触发时执行（事件已带 `level` / `fansLevel`）。
+
+## D21. 发送队列、消息模板语义与配置种子策略（2026-11，用户规范）
+
+- **发送队列**：发送消息经 `SendQueue`（`core/automation/send-queue.ts`）**串行排队 + 500ms 节流**；容量 = 实例配置「最大消息队列」（`maxQueuedMessages`，1-10，默认 3），待发送消息超出时**丢弃最早的一条**（参考 temp/live-bot 的队列与延迟概念，不照搬实现）。平台 `sendChat(page, content, { maxQueuedMessages })` 只负责单条发送。
+- **消息模板允许全部删除**：为空时功能触发**不发送消息**（事件日志照常记录），配置校验不再要求非空。
+- **配置种子不造默认内容**：新建实例的提示词/消息模板**完全拷贝程序设置**；容错：提示词缺失→空字符串、消息模板缺失→空数组（轮播模板无设置来源，同样为空起步）。
+- **粉丝等级占位符** `{fansLevel}`：四类提示词均可引用粉丝团等级（无粉丝团时可选段整段省略）；默认欢迎提示词改版（语气统一不按等级区别对待、粉丝等级表达「欢迎回家」、不提用户等级/类型/消费）。
+
+## D20. 弹幕发送实现方式：真实输入驱动 DOM（2026-11，用户规范）
+
+- **决策**：`sendChat`（`platforms/douyin/reply.ts`）**驱动真实页面输入**——Playwright `fill`/`click` 经 CDP 注入真实键鼠事件；锚点：输入区 `#chatInput` 内 `[contenteditable="true"]`、发送按钮 `svg.webcast-chatroom___send-btn`（id 与 `webcast-chatroom___*` 稳定命名空间，不依赖混淆 class）。**不采用**：直连发弹幕接口（需 a_bogus/msToken 签名，D11 实测「既脆弱又越界」，且违反不伪造平台接口原则）；调用页面内部 JS 发送函数（绑定混淆实现，改版即断）。同页发送**串行化 + 500ms 间隔**（并发发送会互踩输入框，过密触发平台限流；参考 temp/live-bot 实战）。
+- **原因**：DOM 操作是最低标准；在「不伪造接口」约束下，更优形态是真实输入管道——React 受控输入框对合成事件（textContent + dispatchEvent）不可靠，对 CDP 真实输入可靠。
+- **影响**：真发验证通过（直播间实测回显「小助理：test」）；调用方（欢迎/点赞/礼物/对话的自动化处理器）待定稿后经 `InstanceScriptRuntime` 的 reply 接入。
+
+## D19. 提示词双段化：系统提示词 + 用户提示词模板（2026-11，用户规范）
+
+- **决策**：每类提示词（welcome / like / giftThanks / reply）= **系统提示词**（角色与输出规则）+ **用户提示词**（事件与数据模板），字段名 `systemPrompt` / `userPrompt` 即界面左侧名称（描述为中文）。用户提示词模板约定：`{key}` 占位符填充事件数据，`[...]` 可选段在占位符无值时整段省略（承载等级 / 价值等可选信息）。**默认值内置在程序设置**（系统段 = 角色语料；用户段 = 原代码内的事件描述文本模板化）；新建实例时拷贝到实例配置（欢迎/点赞/感谢/对话各持有 systemPrompt+userPrompt），实例内修改不回写；**运行时一律读实例配置**（`event-message.ts` 只做占位符填充，不再内置提示词正文）。
+- **原因**：提示词的「角色」与「事件数据」关注点分离，用户可分别调；正文从代码移到配置（设置默认值 → 实例副本），平台无关的 AiClient 与事件装配都不再绑死文案。
+- **影响**：`PromptTexts` 每类为 `{ systemPrompt, userPrompt }`（旧正文迁移进 systemPrompt）；实例 `messageGroup`/`dialogue` 的 `prompt` 字段由 `systemPrompt`+`userPrompt` 取代（加载时自动迁移）；`build*Message(input, userPrompt)` 增加模板参数；`fillPromptTemplate` 为唯一填充入口。
+
+## D18. AI 接口通用化与历史裁剪归实例层（2026-11，用户规范）
+
+- **决策**：`AiClient`（核心 AI 请求接口）**平台无关、通用**：只负责发请求与解析响应，**不做历史裁剪等业务策略**；「最大历史消息数」从程序设置移除，改为**实例配置**（对话模块），实例层调用 AI 前按自身配置裁剪历史（`trimChatHistory`，保留系统消息 + 最近 N 条）再传入。设置页不再出现全局历史条数（旧字段落盘时静默丢弃）。
+- **原因**：裁剪是业务策略、随实例而异（每实例对话密度不同）；AI 接口应当是脱离平台的通用组件，策略注入点在实例层。
+- **影响**：`AiSettings` 不再含 `maxHistoryMessages`；`douyinConfig.dialogue` 新增 `maxHistoryMessages`（默认 200）；未来自动化处理器（对话等）在调用 `AiClient.chat` 前必须先按实例配置裁剪历史。
+
+## D17. 单 Chromium + BrowserContext 隔离（2026-11，用户规范；取代 D8 的 Profile 策略与 D16 的浏览器时机）
+
+- **决策**：全应用仅运行**一个 Chromium 进程**，实例间以 **BrowserContext** 做数据隔离（cookies/存储互不可见）；登录态经 **storageState**（`data/logins/<instanceId>.json`，cookies+localStorage）落盘，重建 Context 时恢复。旧「一实例一 Chromium Profile」（`data/profiles/<id>/`）废弃：首次按需建 Context 时一次性迁移（临时持久化上下文提取 storageState，成功后旧目录改名 `<id>.migrated`）。
+- **Context 按需生命周期**：仅登录（扫码）与运行（监控直播间）持有 BrowserContext；暂停、停止、错误、未登录、登录失效时**释放**（释放前落盘登录态）；**无任何活跃 Context 时关闭 Chromium**，下次需要再启动。实例创建不再预启动浏览器（`initializing` 仅瞬时过渡）。
+- **状态页指标**：CPU 取 CDP `SystemInfo.getProcessInfo` 各进程累计 CPU 时间差分；内存按该接口给出的 PID 集做系统级查询（win=`tasklist` / mac=`ps` / linux=`/proc`，均 windowsHide 无闪窗）——Windows/macOS 桌面端与 Docker（Linux）同一套代码路径。**Chromium 不支持按 BrowserContext 拆分 CPU/内存**（CDP 有 target→context 映射但无 页面→进程 映射，实测 ProcessInfo 仅 type/id/cpuTime），实例侧只显示会话连续运行时长。
+- **原因**：一实例一 Chromium 的内存随实例数线性叠加（单实例 900MB+）；而实例长期处于未登录/暂停/未开播状态，无常驻浏览器的必要。单浏览器共享 GPU/网络/存储服务进程，空载大幅下降。
+- **影响**：登录会话保真从「完整 Profile」降级为「cookies+localStorage」（storageState 不含 IndexedDB/Service Worker 存储；抖音登录态经 cookies 保活已覆盖，若未来平台依赖这些存储需另议）；暂停→恢复会重建 Context（登录态恢复后重新进房）；`BrowserInstanceManager` API 为 `acquire/release/saveState` + 指标用共享 `cdpSession`；崩溃恢复：Chromium 断连后按需整体重建，开播中复核发现会话死亡自动回间隔刷新重建。
+
 ## D16. 实例运行时编排（2026-11，用户规范）
 
-- **浏览器时机**：实例创建即后台启动 headless 浏览器（新增 `initializing` 状态：初始化完成→`created`，失败→`error`）；**不论实例什么状态浏览器持续运行**，只有删除实例才真正关闭浏览器。
+- **浏览器时机**（~~已被 D17 取代~~）：实例创建即后台启动 headless 浏览器（新增 `initializing` 状态：初始化完成→`created`，失败→`error`）；**不论实例什么状态浏览器持续运行**，只有删除实例才真正关闭浏览器。
 - **登录**：登录时网页访问登录页执行登录；登录成功后网页导航到直播间，**全程最多一个网页**（复用 `pages()[0]`）。
 - **未开播循环**：按实例设置的刷新间隔**重新加载直播间网页**；每次刷新同步直播间名称、登录用户名、主播头像（均为 request 观测），并判定开播状态。
 - **开播**：判定开播即执行实例功能逻辑（消息捕获经事件总线分发给自动化处理器；发送类执行待接入）。
 - **直播间关闭**：收到消息流的结束广播（房间消息结束标记）→ 重新计时，回到按间隔刷新网页。
 - **登录失效**：刷新时经 request 数据判定（user-info 返回错误形态，`login.isLoginExpired`）→ 置 `login_expired`、停止自动刷新并停页，直到重新登录。
-- **暂停/错误**：未开播暂停＝暂停自动刷新；开播暂停＝暂停功能逻辑；两者与错误一致——停止循环并停页（`about:blank` 降内存）；恢复＝重新导航到直播间并按状态继续。`stopped` 与 `paused` 同语义。
+- **暂停/错误**：暂停＝暂停整个实例（不按开播状态区分）；与错误一致——停止循环并停页（`about:blank` 降内存）；恢复＝重新导航到直播间并按状态继续。`stopped` 与 `paused` 同语义。
 - 实现：`packages/core/src/runtime/instance-runner.ts`（InstanceRunner，替换原 LiveMonitor）。
 
 ## D15. 设置页设计语言与实例管理页面化（2026-11，用户规范）
@@ -52,7 +135,7 @@
 
 ## D10. 平台脚本包与登录流程规范（2026-11，用户规范）
 
-- 决策：平台差异按**脚本包**组织——每平台独立目录 `platforms/<id>/`，内含 `login`（登录/二维码/登录失效识别）、`hook`（直播间开播判定与消息监听）、`reply`（发弹幕）三份脚本；`platforms/template/` 为新平台模板。登录由 `login/flow.ts` 跨平台编排：进登录页 → 轮询捕获二维码（页面自动刷新时发 `login.qr_refreshed` 同步前端）→ 扫码成功取用户名写入实例 / 失败提示前端。刷新时由 hook 判定登录失效 → 实例转 `login_expired` 并暂停自动刷新。暂停语义：未开播暂停自动刷新，开播中暂停自动回复。
+- 决策：平台差异按**脚本包**组织——每平台独立目录 `platforms/<id>/`，内含 `login`（登录/二维码/登录失效识别）、`hook`（直播间开播判定与消息监听）、`reply`（发弹幕）三份脚本；`platforms/template/` 为新平台模板。登录由 `login/flow.ts` 跨平台编排：进登录页 → 轮询捕获二维码（页面自动刷新时发 `login.qr_refreshed` 同步前端）→ 扫码成功取用户名写入实例 / 失败提示前端。刷新时由 hook 判定登录失效 → 实例转 `login_expired` 并暂停自动刷新。暂停语义：暂停整个实例（停止定时刷新并释放会话）。
 - 原因：各平台登录逻辑、直播间 hook、回复方式完全不同，必须按平台隔离成独立目录；登录编排、二维码同步、状态流转是跨平台共性，收敛在 core。
 - 影响：**本阶段只落地目录、契约与编排骨架，不实现任何直播间网页处理逻辑**（hook/reply/login 的网页细节保持桩实现，等用户给出各平台细节）；实例状态机扩展了 `created/logging_in/login_expired`；「实例注入脚本」= 实例装配所属平台脚本包（`InstanceScriptRuntime`）。
 
@@ -62,7 +145,7 @@
 - 原因：绿色免安装 + 无强制更新通道，部署与回滚都最简单；自动更新需求等产品稳定后再议。
 - 影响：`apps/desktop/electron-builder.yml` 为打包真相源；不要引入 electron-updater 等更新依赖；后续补 workspace 依赖打包与资源文件（迁移 SQL、托盘图标）的校验。
 
-## D8. 浏览器 Profile 策略（2026-11，用户确认）
+## D8. 浏览器 Profile 策略（2026-11，用户确认；~~已被 D17 取代~~，保留作历史记录）
 
 - 决策：登录态靠**持久化 Profile 保活**（`data/profiles/<instanceId>`）；**一个实例独占一份 Profile，禁止多实例共用**。
 - 原因：平台登录会话绑定浏览器指纹/存储，共用会互相踢登录；独立 Profile 也是「一实例一账号一房间」模型的自然结果。

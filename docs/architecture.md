@@ -73,7 +73,7 @@ flowchart LR
 - **scripts**：`InstanceScriptRuntime` 把脚本包装配到实例（bind/unbind），即「实例注入脚本」。
 - **events**：`LiveEventBus`，事件结构 `{ kind, instanceId, timestamp, payload }`。
 - **automation**：`AutomationHandler` 契约 + 注册表。欢迎/感谢/轮播/AI 处理器**尚未实现**。
-- **browser**：每实例一个 Playwright 持久化上下文，Profile 目录 `data/profiles/<instanceId>`（登录态保活）。
+- **browser**：单 Chromium 进程 + 按需 BrowserContext（实例间数据隔离），登录态 storageState 落盘 `data/logins/<instanceId>.json`；无活跃 Context 时关闭 Chromium（D17）。
 - **instances**：实例 CRUD 与状态机（含登录态 created/logging_in/login_expired；运行态与开播状态分字段）。
 - **db**：`createDb()` 启动时自动执行 `packages/core/drizzle/` 迁移。
 
@@ -102,7 +102,8 @@ flowchart LR
 - 环境变量由 `packages/shared/src/config.ts`（Zod）解析，示例见 `.env.example`。
 - 持久化目录（`LB_DATA_DIR`，默认 `./data`）：
   - `livebuddy.db` — SQLite（WAL）
-  - `profiles/<instanceId>/` — 各实例独立浏览器 Profile
+  - `logins/<instanceId>.json` — 实例登录态（storageState）
+  - `profiles/<instanceId>.migrated/` — 旧版浏览器 Profile（一次性迁移后的归档）
   - `logs/` — 日志（预留，尚未写入）
 
 ## 7. 构建与运行拓扑

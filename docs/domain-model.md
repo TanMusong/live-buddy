@@ -20,7 +20,7 @@ erDiagram
 
 ### 监控实例（MonitorInstance）
 
-最小运行单元：**一个平台账号 + 一个直播间 + 一份独立浏览器 Profile**。
+最小运行单元：**一个平台账号 + 一个直播间 + 一个独立 BrowserContext（登录态独立）**。
 
 | 字段                  | 说明                                                 |
 | --------------------- | ---------------------------------------------------- |
@@ -66,7 +66,7 @@ stateDiagram-v2
 
 - **runStatus（实例生命周期）**：`created（未登录）/ logging_in（登录中）/ running / paused / login_expired（登录失效）/ error / stopped`，合法迁移见 `packages/core/src/instances/manager.ts`。
 - **liveStatus（直播间客观状态）**：`unknown / live / offline`，由平台 hook 脚本检测写入，**不参与**运行状态机。
-- **暂停语义**（由运行时编排执行）：直播间未开播时暂停 = 暂停自动刷新；开播中暂停 = 暂停自动回复。
+- **暂停语义**（由运行时编排执行）：暂停整个实例——释放页面会话并停止定时刷新，不按开播状态区分。
 - **登录失效**：自动刷新时由 hook 脚本依据 HTML 判断，实例转 `login_expired` 并暂停自动刷新，需重新登录。
 
 ### 登录流程（跨平台编排）
@@ -154,4 +154,4 @@ stateDiagram-v2
 - `instances`：实例主表（含 `refresh_interval_sec`、`login_username`、`auto_reply_enabled`）。
 - `instance_logs`：实例日志，外键级联删除。
 
-SQLite 单文件（`data/livebuddy.db`，WAL 模式）；每实例浏览器 Profile 在 `data/profiles/<id>/`，与数据库分离，登录态随 Profile 保活。
+SQLite 单文件（`data/livebuddy.db`，WAL 模式）；实例登录态（storageState）在 `data/logins/<id>.json`（旧版 Profile 目录 `data/profiles/<id>/` 仅迁移来源，迁移后改名 `.migrated`），与数据库分离。
