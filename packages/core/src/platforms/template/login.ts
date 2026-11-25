@@ -1,5 +1,6 @@
 import type { Page } from 'playwright'
 import type {
+  LoginCheckResult,
   LoginScanResult,
   PlatformEventEmitter,
   PlatformLoginScript,
@@ -14,8 +15,6 @@ import type {
  * 4. isLoginExpired —— 依据直播间页面 HTML 判断登录是否失效
  */
 export const login: PlatformLoginScript = {
-  loginUrl: 'https://example.com/login',
-
   async openLogin(_page: Page): Promise<void> {
     throw new Error('template 平台登录脚本未实现: openLogin')
   },
@@ -30,5 +29,9 @@ export const login: PlatformLoginScript = {
 
   async isLoginExpired(_page: Page): Promise<boolean> {
     throw new Error('template 平台登录脚本未实现: isLoginExpired')
+  },
+
+  async checkLoginStatus(_page: Page): Promise<LoginCheckResult> {
+    throw new Error('template 平台登录脚本未实现: checkLoginStatus')
   }
 }

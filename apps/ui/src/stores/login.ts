@@ -2,7 +2,7 @@ import { ref } from 'vue'
 import { defineStore } from 'pinia'
 import type { LiveEvent } from '@livebuddy/shared'
 
-export type LoginDialogStatus = 'waiting' | 'succeeded' | 'failed'
+export type LoginDialogStatus = 'waiting' | 'scanned' | 'succeeded' | 'failed'
 
 /** 登录二维码弹窗状态：由 WebSocket 登录事件驱动 */
 export const useLoginStore = defineStore('login', () => {
@@ -37,7 +37,7 @@ export const useLoginStore = defineStore('login', () => {
         message.value = '请使用「抖音 APP」扫码登录'
         break
       case 'login.scanned':
-        status.value = 'waiting'
+        status.value = 'scanned'
         message.value = '已扫码，请在手机上确认登录'
         break
       case 'login.succeeded':

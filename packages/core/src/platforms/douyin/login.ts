@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import type { Frame, Page, Response } from 'playwright'
 import { hook } from './hook'
 import type {
+  LoginCheckResult,
   LoginScanResult,
   PlatformEventEmitter,
   PlatformLoginScript,
@@ -12,7 +13,9 @@ import type {
  * 抖音直播登录脚本（https://live.douyin.com/）。
  *
  * 页面结构（2026-11 实测）：
- * - 顶部「登录」按钮（Semi Design）唤起 passport 扫码弹层，passport SDK 异步渲染，可能需要重试点击
+ * - 登录入口页为**直播间 URL**：页面不主动拉起登录，点击登录节点触发
+ *   （聊天区「需先登录…」提示优先，站内通用「登录」按钮兜底）；登录同时可观测主播头像
+ * - 「登录」按钮（Semi Design）唤起 passport 扫码弹层，passport SDK 异步渲染，可能需要重试点击
  * - 二维码是弹层内 `img[src^="data:image"]`（约 178×178）；弹层标题 `#douyin_login_comp_scan_title`「扫码登录」
  * - 页面自身轮询 `GET /passport/web/check_qrconnect`，data.status: new → scanned → confirmed / expired
  * - 二维码过期后页面出现「点击刷新」类入口
@@ -42,6 +45,38 @@ async function tryRefreshQr(page: Page): Promise<void> {
     .first()
     .click({ timeout: 2000 })
     .catch(() => undefined)
+}
+
+/** 登录入口点击（直播间页不主动拉起登录）：DOM 级触发优先（下播页 header 岛布局折叠 0×0，
+ *  Playwright 可见性点击会被拦，实测 DOM 级 click 可拉起扫码面板），可见节点真实点击兜底 */
+async function tryOpenLoginEntry(page: Page): Promise<void> {
+  const domClicked = await page
+    .evaluate(() => {
+      const btn = Array.from(document.querySelectorAll('button')).find(
+        (b) => (b.textContent || '').trim() === '登录'
+      )
+      if (!btn) {
+        return false
+      }
+      btn.click()
+      return true
+    })
+    .catch(() => false)
+  if (domClicked && (await isLoginPanelOpen(page))) {
+    return
+  }
+  const candidates: Array<() => Promise<unknown>> = [
+    () => page.getByText('需先登录').first().click({ timeout: 2000 }),
+    () => page.click('button.semi-button-primary:has-text("登录")', { timeout: 2000 }),
+    () => page.getByText('登录', { exact: true }).first().click({ timeout: 2000 })
+  ]
+  for (const click of candidates) {
+    await click().catch(() => undefined)
+    if (await isLoginPanelOpen(page)) {
+      return
+    }
+    await page.waitForTimeout(600)
+  }
 }
 
 async function findQrSrc(page: Page): Promise<string | null> {
@@ -92,22 +127,18 @@ async function findQrSrc(page: Page): Promise<string | null> {
 }
 
 export const login: PlatformLoginScript = {
-  loginUrl: LOGIN_URL,
-
   async openLogin(page: Page): Promise<void> {
-    // passport 弹层异步渲染，实测可达 20 秒以上：多次点击 + 宽限等待
+    // passport 弹层异步渲染，实测可达 20 秒以上：多候选点击 + 宽限等待
     for (let attempt = 0; attempt < 6; attempt++) {
       if (await isLoginPanelOpen(page)) {
         return
       }
-      await page
-        .click('button.semi-button-primary:has-text("登录")', { timeout: 5000 })
-        .catch(() => undefined)
+      await tryOpenLoginEntry(page)
       await page.waitForTimeout(3500)
     }
     await page.waitForTimeout(5000)
     if (!(await isLoginPanelOpen(page))) {
-      throw new Error('未能唤起抖音扫码登录弹层')
+      throw new Error('超时')
     }
   },
 
@@ -193,16 +224,24 @@ export const login: PlatformLoginScript = {
         }
       }
 
-      /** SPA 场景兜底：扫码后登录弹层消失视为成功 */
+      /** SPA 场景兜底：页面出现「扫码成功」视为已扫码；扫码后登录弹层消失视为成功 */
       const panelWatcher = setInterval(() => {
-        if (settled || !reportedScanned) {
+        if (settled) {
           return
         }
-        void isLoginPanelOpen(page).then((open) => {
-          if (!open && !settled) {
-            tryFinishSuccess()
+        void (async () => {
+          try {
+            if (!reportedScanned && (await page.getByText('扫码成功').count()) > 0) {
+              reportedScanned = true
+              emit({ kind: 'login.scanned', payload: {} })
+            }
+            if (reportedScanned && !(await isLoginPanelOpen(page))) {
+              tryFinishSuccess()
+            }
+          } catch {
+            // 页面跳转/加载中本轮忽略
           }
-        })
+        })()
       }, 2000)
 
       // 等待超时由登录流程编排层统一控制
@@ -214,6 +253,35 @@ export const login: PlatformLoginScript = {
   async isLoginExpired(page: Page): Promise<boolean> {
     // 登录失效识别走 request 数据（user-info 响应形态），观测缓存在 hook 的 pageFacts 中
     return hook.pageFacts(page).loginExpired ?? false
+  },
+
+  async checkLoginStatus(page: Page): Promise<LoginCheckResult> {
+    // 取消登录兜底：导航站点（登录页即站点首页），从用户信息响应判定登录状态（只读观测）
+    const collected: Response[] = []
+    const onResponse = (response: Response): void => {
+      if (USER_INFO_URL_RE.test(response.url())) {
+        collected.push(response)
+      }
+    }
+    page.on('response', onResponse)
+    try {
+      await page.goto(LOGIN_URL, { waitUntil: 'domcontentloaded', timeout: 30000 })
+      const username = await Promise.race([
+        readUsername(page, collected),
+        new Promise<string>((resolve) => setTimeout(() => resolve(''), 8000))
+      ])
+      if (username) {
+        return { loggedIn: true, username }
+      }
+      // 昵称未取到时以会话 Cookie 兜底判定
+      const cookies = await page.context().cookies()
+      const loggedIn = cookies.some(
+        (cookie) => (cookie.name === 'sessionid' || cookie.name === 'sessionid_ss0') && cookie.value
+      )
+      return { loggedIn }
+    } finally {
+      page.off('response', onResponse)
+    }
   }
 }
 

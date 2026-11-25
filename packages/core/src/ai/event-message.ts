@@ -1,20 +1,26 @@
 /**
- * 事件 → AI 用户消息装配（用户规范）：
- * 提示词模板只承载「语气」，等级 / 礼物价值 / 数量等数据在这里随用户消息传入，
- * 由提示词引导模型据数据区分「程度」（价值越高越隆重、等级越高越重视）。
+ * 事件 → AI 消息装配（用户规范）：
+ * 提示词完全来自实例配置（系统提示词 + 用户提示词，新建时拷贝自设置，修改不回写），
+ * 本模块只负责把事件数据填入用户提示词模板，不再内置任何提示词正文。
+ * 用户身份（userId）只用于内部同用户判断（缓存/冷却等），不出现在提示词与消息正文。
  *
- * 用法：system = 设置中所选语气模板的 prompt；user = 本模块生成的事件描述。
+ * 用户提示词模板约定：
+ * - `{key}` 占位符：用事件数据填充（无值填充为空）
+ * - `[...]` 可选段：段内任一占位符无值时整段省略（用于等级 / 价值等可选信息）
  */
 
 export interface WelcomeMessageInput {
   user: string
   /** 用户等级（徽章解析） */
   level?: number
+  /** 粉丝团等级（无粉丝团则不传，模板可选段整段省略） */
+  fansLevel?: number
 }
 
 export interface LikeMessageInput {
   user: string
   level?: number
+  fansLevel?: number
   count?: number
 }
 
@@ -24,32 +30,86 @@ export interface GiftMessageInput {
   count: number
   /** 钻石价值（礼物图鉴解析） */
   value?: number
+  fansLevel?: number
+}
+
+export interface SocialMessageInput {
+  user: string
+  level?: number
+  fansLevel?: number
 }
 
 export interface ReplyMessageInput {
   user: string
   content: string
   level?: number
+  fansLevel?: number
 }
 
-function withLevel(user: string, level: number | undefined): string {
-  return level !== undefined ? `用户「${user}」（等级 ${level}）` : `用户「${user}」`
+type PromptData = Record<string, string | number | undefined>
+
+/** 填充用户提示词模板：{key} 取值，[...] 内占位符无值时整段省略 */
+export function fillPromptTemplate(template: string, data: PromptData): string {
+  const has = (key: string): boolean => {
+    const value = data[key]
+    return value !== undefined && value !== null && value !== ''
+  }
+  const filled = template.replace(/\[([^\]]*)\]/g, (_match, inner: string) => {
+    const keys = [...inner.matchAll(/\{(\w+)\}/g)].map((m) => m[1])
+    return keys.every(has) ? inner : ''
+  })
+  return filled.replace(/\{(\w+)\}/g, (_match, key: string) => (has(key) ? String(data[key]) : ''))
 }
 
-export function buildWelcomeMessage(input: WelcomeMessageInput): string {
-  return `${withLevel(input.user, input.level)}进入了直播间`
+export function buildWelcomeMessage(input: WelcomeMessageInput, userPrompt: string): string {
+  return fillPromptTemplate(userPrompt, {
+    user: input.user,
+    level: input.level,
+    fansLevel: input.fansLevel
+  })
 }
 
-export function buildLikeMessage(input: LikeMessageInput): string {
-  const count = input.count !== undefined && input.count > 1 ? `，点赞 ${input.count} 次` : ''
-  return `${withLevel(input.user, input.level)}为主播点赞了${count}`
+export function buildLikeMessage(input: LikeMessageInput, userPrompt: string): string {
+  return fillPromptTemplate(userPrompt, {
+    user: input.user,
+    level: input.level,
+    fansLevel: input.fansLevel,
+    // 与既有语义一致：仅多次点赞时暴露次数（单次不出现在消息里）
+    count: input.count !== undefined && input.count > 1 ? input.count : undefined
+  })
 }
 
-export function buildGiftMessage(input: GiftMessageInput): string {
-  const value = input.value !== undefined ? `（价值 ${input.value} 钻）` : ''
-  return `用户「${input.user}」送出礼物「${input.giftName}」×${input.count}${value}`
+export function buildGiftMessage(input: GiftMessageInput, userPrompt: string): string {
+  return fillPromptTemplate(userPrompt, {
+    user: input.user,
+    fansLevel: input.fansLevel,
+    giftName: input.giftName,
+    count: input.count,
+    value: input.value
+  })
 }
 
-export function buildReplyMessage(input: ReplyMessageInput): string {
-  return `${withLevel(input.user, input.level)}说：${input.content}`
+export function buildFollowMessage(input: SocialMessageInput, userPrompt: string): string {
+  return fillPromptTemplate(userPrompt, {
+    user: input.user,
+    level: input.level,
+    fansLevel: input.fansLevel
+  })
+}
+
+export function buildShareMessage(input: SocialMessageInput, userPrompt: string): string {
+  return fillPromptTemplate(userPrompt, {
+    user: input.user,
+    level: input.level,
+    fansLevel: input.fansLevel
+  })
+}
+
+export function buildReplyMessage(input: ReplyMessageInput, userPrompt: string): string {
+  return fillPromptTemplate(userPrompt, {
+    user: input.user,
+    level: input.level,
+    fansLevel: input.fansLevel,
+    content: input.content
+  })
 }

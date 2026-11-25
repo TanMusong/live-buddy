@@ -32,7 +32,7 @@ function update(index: number, value: string): void {
     <div v-for="(item, index) in templates" :key="index" class="tpl-row">
       <el-input
         :model-value="item"
-        placeholder="消息模板，可用 {user} 指代用户昵称"
+        placeholder="消息模板"
         @update:model-value="(v: string | number) => update(index, String(v))"
       />
       <el-button-group>
@@ -58,6 +58,7 @@ function update(index: number, value: string): void {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  width: 100%;
 }
 
 .tpl-row {
@@ -71,6 +72,6 @@ function update(index: number, value: string): void {
 }
 
 .tpl-add {
-  align-self: flex-start;
+  align-self: flex-end;
 }
 </style>

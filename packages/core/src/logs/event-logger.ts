@@ -7,14 +7,23 @@ import type { RuntimeConfigCache } from '../runtime/config-cache'
 const EVENT_LABELS: Partial<Record<LiveEventKind, string>> = {
   'viewer.joined': '进入事件',
   'like.received': '点赞事件',
+  'follow.received': '关注事件',
+  'share.received': '分享事件',
   'gift.received': '礼物事件',
   'chat.message': '对话事件'
 }
 
 /** 捕获事件 → 实例配置中的功能模块（仅该功能开启时才记录事件日志） */
-const FEATURE_OF: Partial<Record<LiveEventKind, 'welcome' | 'like' | 'giftThanks' | 'dialogue'>> = {
+const FEATURE_OF: Partial<
+  Record<
+    LiveEventKind,
+    'welcome' | 'like' | 'giftThanks' | 'followThanks' | 'shareThanks' | 'dialogue'
+  >
+> = {
   'viewer.joined': 'welcome',
   'like.received': 'like',
+  'follow.received': 'followThanks',
+  'share.received': 'shareThanks',
   'gift.received': 'giftThanks',
   'chat.message': 'dialogue'
 }
@@ -39,6 +48,10 @@ export class EventLogger {
     const feature = FEATURE_OF[event.kind]
     const label = EVENT_LABELS[event.kind]
     if (!feature || !label) {
+      return
+    }
+    // 普通消息（未触发功能、未匹配对话规则）不进事件：对话事件仅记 @ 本机的对话命中消息
+    if (event.kind === 'chat.message' && !event.payload.mentionsSelf) {
       return
     }
     const config = this.runtimeConfig.getInstanceConfig(
@@ -70,6 +83,10 @@ function formatEvent(event: LiveEvent, label: string): string {
       const count = event.payload.count !== undefined ? `, 点赞次数: ${event.payload.count}` : ''
       return `【${label}】用户: ${event.payload.user}, 等级: ${levelPart(event.payload.level, event.payload.levelRange)}, 粉丝团等级: ${levelPart(event.payload.fansLevel)}${count}`
     }
+    case 'follow.received':
+      return `【${label}】用户: ${event.payload.user}, 等级: ${levelPart(event.payload.level, event.payload.levelRange)}, 粉丝团等级: ${levelPart(event.payload.fansLevel)}`
+    case 'share.received':
+      return `【${label}】用户: ${event.payload.user}, 等级: ${levelPart(event.payload.level, event.payload.levelRange)}, 粉丝团等级: ${levelPart(event.payload.fansLevel)}`
     case 'gift.received': {
       const value = event.payload.value !== undefined ? `, 价值: ${event.payload.value}钻` : ''
       return `【${label}】用户: ${event.payload.user}, 等级: ${levelPart(event.payload.level, event.payload.levelRange)}, 粉丝团等级: ${levelPart(event.payload.fansLevel)}, 礼物: ${event.payload.giftName}, 数量: ${event.payload.count}${value}`

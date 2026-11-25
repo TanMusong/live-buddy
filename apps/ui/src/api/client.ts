@@ -3,6 +3,7 @@ import type {
   ApiHealth,
   AppSettings,
   LogRecord,
+  MetricsSnapshot,
   MonitorInstance,
   PlatformConfig
 } from '@livebuddy/shared'
@@ -56,8 +57,16 @@ export const api = {
     request<{ status: string }>(`/api/instances/${id}/login`, {
       method: 'POST'
     }),
+  cancelLogin: (id: string, qrShown: boolean) =>
+    request<{ loggedIn: boolean; username?: string }>(`/api/instances/${id}/login/cancel`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ qrShown })
+    }),
   pauseInstance: (id: string) =>
     request<MonitorInstance>(`/api/instances/${id}/pause`, { method: 'POST' }),
+  logoutInstance: (id: string) =>
+    request<MonitorInstance>(`/api/instances/${id}/logout`, { method: 'POST' }),
   resumeInstance: (id: string) =>
     request<MonitorInstance>(`/api/instances/${id}/resume`, { method: 'POST' }),
   updateInstanceBasics: (id: string, patch: { name?: string; refreshIntervalSec?: number }) =>
@@ -85,5 +94,18 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(settings)
     }),
-  listLogs: () => request<LogRecord[]>('/api/logs?limit=20')
+  /** AI 配置测试：用提交的（可未保存）配置发一条小 chat 请求；成功时返回生成耗时 */
+  testAi: (settings: AppSettings) =>
+    request<
+      | { ok: true; reply: string; elapsedMs: number }
+      | { ok: false; missing: string[] }
+      | { ok: false; error: string }
+    >('/api/settings/test-ai', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(settings)
+    }),
+  listLogs: (limit = 20) => request<LogRecord[]>(`/api/logs?limit=${limit}`),
+  /** 状态页指标快照：总 CPU / 内存曲线 + 每实例占用 */
+  getMetrics: () => request<MetricsSnapshot>('/api/metrics')
 }

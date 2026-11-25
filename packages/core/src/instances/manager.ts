@@ -2,6 +2,7 @@ import {
   createDefaultPlatformConfig,
   createId,
   nowIso,
+  type DouyinConfigSeed,
   type InstanceRunStatus,
   type LiveStatus,
   type MonitorInstance,
@@ -32,24 +33,23 @@ const RUN_STATUS_TRANSITIONS: Record<InstanceRunStatus, InstanceRunStatus[]> = {
   created: ['logging_in', 'stopped', 'error'],
   // 登录中：扫码成功进入运行；扫码失败退回未登录；用户可直接停止
   logging_in: ['running', 'created', 'stopped'],
-  // 运行中：可暂停；刷新时检测到登录失效；出错；停止
-  running: ['paused', 'login_expired', 'error', 'stopped'],
-  // 暂停/停止（用户语义上一致，显示与恢复逻辑相同）：恢复运行；同样可能检测到登录失效
-  paused: ['running', 'login_expired', 'error', 'stopped'],
+  // 运行中：可暂停；刷新时检测到登录失效；出错；停止；注销登录回未登录
+  running: ['paused', 'login_expired', 'error', 'stopped', 'created'],
+  // 暂停/停止（用户语义上一致，显示与恢复逻辑相同）：恢复运行；同样可能检测到登录失效；可注销登录
+  paused: ['running', 'login_expired', 'error', 'stopped', 'created'],
   // 登录失效：自动刷新已暂停，只能重新登录或停止
   login_expired: ['logging_in', 'stopped'],
-  error: ['logging_in', 'running', 'stopped'],
-  // 与暂停同语义：允许恢复到运行
-  stopped: ['running', 'login_expired', 'error']
+  error: ['logging_in', 'running', 'stopped', 'created'],
+  // 与暂停同语义：允许恢复到运行；可注销登录
+  stopped: ['running', 'login_expired', 'error', 'created']
 }
 
 /**
  * 监控实例生命周期管理：创建 / 删除 / 暂停 / 恢复 / 登录状态流转 / 平台配置存取。
  * 只管理实例自身状态，不负责直播间网页处理（由平台脚本包承担）。
  *
- * 暂停语义（由运行时编排执行，此处只做状态记录）：
- * - 直播间未开播时暂停 = 暂停自动刷新
- * - 直播间开播中暂停 = 暂停自动回复
+ * 暂停语义（由运行时编排执行，此处只做状态记录）：暂停整个实例——
+ * 释放页面会话并停止定时刷新（开播中功能随之停止），不按开播状态区分。
  */
 export class MonitorInstanceManager {
   constructor(
@@ -66,9 +66,10 @@ export class MonitorInstanceManager {
     return row ? toModel(row) : undefined
   }
 
-  create(input: CreateInstanceInput): MonitorInstance {
+  create(input: CreateInstanceInput, seed?: DouyinConfigSeed): MonitorInstance {
     const now = nowIso()
-    const defaultConfig = createDefaultPlatformConfig(input.platform)
+    // 新建实例拷贝设置中的默认消息模板与默认提示词（实例内修改不回写设置）
+    const defaultConfig = createDefaultPlatformConfig(input.platform, seed)
     const record = {
       id: createId(),
       name: input.name,
@@ -81,6 +82,7 @@ export class MonitorInstanceManager {
       platformConfig: defaultConfig ? JSON.stringify(defaultConfig) : null,
       runStatus: 'initializing' as const,
       liveStatus: 'unknown' as const,
+      pausedBy: null,
       createdAt: now,
       updatedAt: now
     }
@@ -92,14 +94,21 @@ export class MonitorInstanceManager {
     this.db.delete(instances).where(eq(instances.id, id)).run()
   }
 
-  /** 实例运行状态流转（含合法迁移校验），并广播事件 */
-  setRunStatus(id: string, runStatus: InstanceRunStatus): MonitorInstance {
+  /** 实例运行状态流转（含合法迁移校验），并广播事件；opts.pausedBy 标记主播指令暂停 */
+  setRunStatus(
+    id: string,
+    runStatus: InstanceRunStatus,
+    opts?: { pausedBy?: 'host' }
+  ): MonitorInstance {
     const current = this.require(id)
     const allowed = RUN_STATUS_TRANSITIONS[current.runStatus]
     if (!allowed.includes(runStatus)) {
       throw new AppError(`非法状态迁移: ${current.runStatus} -> ${runStatus}`, 409)
     }
-    const updated = this.applyPatch(id, { runStatus })
+    const updated = this.applyPatch(id, {
+      runStatus,
+      pausedBy: runStatus === 'paused' ? (opts?.pausedBy ?? null) : null
+    })
     this.events.emit({
       kind: 'instance.status_changed',
       instanceId: id,
@@ -193,7 +202,13 @@ export class MonitorInstanceManager {
     patch: Partial<
       Pick<
         MonitorInstance,
-        'name' | 'roomTitle' | 'runStatus' | 'liveStatus' | 'loginUsername' | 'refreshIntervalSec'
+        | 'name'
+        | 'roomTitle'
+        | 'runStatus'
+        | 'liveStatus'
+        | 'loginUsername'
+        | 'refreshIntervalSec'
+        | 'pausedBy'
       >
     >
   ): MonitorInstance {
@@ -220,6 +235,7 @@ function toModel(row: InstanceRow): MonitorInstance {
     loginUsername: row.loginUsername,
     runStatus: row.runStatus,
     liveStatus: row.liveStatus,
+    pausedBy: row.pausedBy,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt
   }

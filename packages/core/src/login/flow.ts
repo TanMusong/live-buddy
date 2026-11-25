@@ -1,5 +1,6 @@
 import type { Page } from 'playwright'
 import type { LiveEvent, LiveEventPayloadMap } from '@livebuddy/shared'
+import { publicErrorText } from '../errors'
 import type { LiveEventBus } from '../events/bus'
 import type {
   LoginScanResult,
@@ -17,6 +18,8 @@ export interface LoginFlowOptions {
   page: Page
   script: PlatformLoginScript
   events: LiveEventBus
+  /** 登录入口页 URL（直播间 URL：登录同时可观测直播间事实） */
+  entryUrl: string
   /** 二维码轮询间隔：用于检测页面二维码是否自动刷新，默认 2 秒 */
   qrPollIntervalMs?: number
   /** 等待扫码的总超时（二维码过期自动刷新不计入失败），默认 5 分钟 */
@@ -34,7 +37,7 @@ export interface LoginFlowSession {
 
 /**
  * 登录流程编排（跨平台通用部分）：
- * 打开登录页 → 轮询捕获二维码并同步前端（含自动刷新）→ 等待扫码结果 → 成功取用户名。
+ * 打开登录入口页（直播间 URL）→ 轮询捕获二维码并同步前端（含自动刷新）→ 等待扫码结果 → 成功取用户名。
  * 二维码捕获与扫码判定由平台 login 脚本实现，本层不处理网页细节。
  */
 export function startLoginFlow(options: LoginFlowOptions): LoginFlowSession {
@@ -104,7 +107,9 @@ export function startLoginFlow(options: LoginFlowOptions): LoginFlowSession {
 
   const result = (async (): Promise<LoginScanResult> => {
     try {
-      await page.goto(script.loginUrl)
+      // domcontentloaded 即继续：直播间页资源多（拉流等），等全量 load 会让登录迟迟不起步；
+      // 事实观测/头像同步由调用方在导航前挂载，与登录并行推进、互不阻塞
+      await page.goto(options.entryUrl, { waitUntil: 'domcontentloaded', timeout: 60000 })
       await script.openLogin(page)
       schedulePoll()
       const waitTimeoutMs = options.waitTimeoutMs ?? 5 * 60 * 1000
@@ -124,7 +129,8 @@ export function startLoginFlow(options: LoginFlowOptions): LoginFlowSession {
       return scan
     } catch (error) {
       stopPolling()
-      const reason = error instanceof Error ? error.message : String(error)
+      // 用户可见原因只保留异常名称级信息（不出现 page.goto 等代码细节）
+      const reason = publicErrorText(error)
       emit('login.failed', { reason })
       return { ok: false, reason }
     }

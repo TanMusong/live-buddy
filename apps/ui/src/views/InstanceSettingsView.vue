@@ -2,8 +2,9 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import type { AppSettings, LogRecord, MonitorInstance, PromptTemplate } from '@livebuddy/shared'
+import type { AppSettings, LogRecord, MonitorInstance } from '@livebuddy/shared'
 import {
+  PROMPT_PLACEHOLDERS,
   createDefaultDouyinConfig,
   douyinConfigSchema,
   isAiConfigured,
@@ -18,7 +19,15 @@ import LoginQrDialog from '@/components/LoginQrDialog.vue'
 import MessageGroupFields from '@/components/config/MessageGroupFields.vue'
 import TemplateListEditor from '@/components/config/TemplateListEditor.vue'
 
-type SectionId = 'basic' | 'welcome' | 'like' | 'giftThanks' | 'rotation' | 'dialogue'
+type SectionId =
+  | 'basic'
+  | 'welcome'
+  | 'like'
+  | 'giftThanks'
+  | 'followThanks'
+  | 'shareThanks'
+  | 'rotation'
+  | 'dialogue'
 
 const route = useRoute()
 const router = useRouter()
@@ -39,29 +48,6 @@ const refreshMin = ref(1)
 const tab = ref<'config' | 'events' | 'logs'>('config')
 const logs = ref<LogRecord[]>([])
 const eventLogs = ref<LogRecord[]>([])
-/** 事件功能筛选（选项常驻，与功能是否开启无关） */
-type EventFilter = 'all' | 'welcome' | 'like' | 'giftThanks' | 'dialogue'
-const eventFilter = ref<EventFilter>('all')
-const eventFilterOptions: { value: EventFilter; label: string }[] = [
-  { value: 'all', label: '全部' },
-  { value: 'welcome', label: '欢迎' },
-  { value: 'like', label: '点赞' },
-  { value: 'giftThanks', label: '感谢礼物' },
-  { value: 'dialogue', label: '对话' }
-]
-const eventFilterPrefix: Record<Exclude<EventFilter, 'all'>, string> = {
-  welcome: '【进入事件】',
-  like: '【点赞事件】',
-  giftThanks: '【礼物事件】',
-  dialogue: '【对话事件】'
-}
-const filteredEvents = computed(() => {
-  if (eventFilter.value === 'all') {
-    return eventLogs.value
-  }
-  const prefix = eventFilterPrefix[eventFilter.value]
-  return eventLogs.value.filter((log) => log.message.startsWith(prefix))
-})
 const loginVisible = ref(false)
 
 const sections = [
@@ -75,6 +61,8 @@ const sections = [
       { id: 'welcome' as const, label: '欢迎消息', icon: 'fa-solid fa-face-smile' },
       { id: 'like' as const, label: '点赞消息', icon: 'fa-solid fa-heart' },
       { id: 'giftThanks' as const, label: '感谢礼物消息', icon: 'fa-solid fa-gift' },
+      { id: 'followThanks' as const, label: '感谢关注消息', icon: 'fa-solid fa-user-plus' },
+      { id: 'shareThanks' as const, label: '感谢分享消息', icon: 'fa-solid fa-share-nodes' },
       { id: 'rotation' as const, label: '轮播消息', icon: 'fa-solid fa-rotate' },
       { id: 'dialogue' as const, label: '对话', icon: 'fa-solid fa-comment-dots' }
     ]
@@ -113,24 +101,6 @@ const canLogout = computed(
     runStatus.value === 'error' ||
     runStatus.value === 'stopped'
 )
-
-const promptTemplates = computed<PromptTemplate[]>(() => {
-  if (!settings.value) {
-    return []
-  }
-  switch (active.value) {
-    case 'welcome':
-      return settings.value.prompts.welcome
-    case 'like':
-      return settings.value.prompts.like
-    case 'giftThanks':
-      return settings.value.prompts.giftThanks
-    case 'dialogue':
-      return settings.value.prompts.reply
-    default:
-      return []
-  }
-})
 
 onMounted(() => {
   void load()
@@ -193,6 +163,8 @@ const stopLiveEvents = onLiveEvent((event) => {
     event.instanceId === instance.value?.id &&
     (event.kind === 'viewer.joined' ||
       event.kind === 'like.received' ||
+      event.kind === 'follow.received' ||
+      event.kind === 'share.received' ||
       event.kind === 'gift.received' ||
       event.kind === 'chat.message')
   ) {
@@ -201,20 +173,39 @@ const stopLiveEvents = onLiveEvent((event) => {
 })
 onUnmounted(() => stopLiveEvents())
 
-/** 兼容旧配置（personality/prompt 字段已被 promptTemplateId 取代） */
+/** 兼容旧配置：旧 prompt 正文归入 systemPrompt；缺省项以默认值（含设置种子）补齐 */
 function normalizeConfig(raw: DouyinPlatformConfig | null): DouyinPlatformConfig {
-  const defaults = createDefaultDouyinConfig()
+  const seed = settings.value
+    ? { defaultTemplates: settings.value.defaultTemplates, prompts: settings.value.prompts }
+    : undefined
+  const defaults = createDefaultDouyinConfig(seed)
   if (!raw) {
     return defaults
+  }
+  const normalizeGroup = <T extends { systemPrompt: string; userPrompt: string }>(
+    rawGroup: unknown,
+    fallback: T
+  ): T => {
+    const r = (rawGroup ?? {}) as Record<string, unknown>
+    const legacyPrompt = typeof r.prompt === 'string' ? r.prompt : ''
+    return {
+      ...fallback,
+      ...(r as unknown as Partial<T>),
+      systemPrompt:
+        typeof r.systemPrompt === 'string' ? r.systemPrompt : legacyPrompt || fallback.systemPrompt,
+      userPrompt: typeof r.userPrompt === 'string' ? r.userPrompt : fallback.userPrompt
+    }
   }
   const parsed = douyinConfigSchema.safeParse({
     ...defaults,
     ...raw,
-    welcome: { ...defaults.welcome, ...raw.welcome },
-    like: { ...defaults.like, ...raw.like },
-    giftThanks: { ...defaults.giftThanks, ...raw.giftThanks },
+    welcome: normalizeGroup(raw.welcome, defaults.welcome),
+    like: normalizeGroup(raw.like, defaults.like),
+    giftThanks: normalizeGroup(raw.giftThanks, defaults.giftThanks),
+    followThanks: normalizeGroup(raw.followThanks, defaults.followThanks),
+    shareThanks: normalizeGroup(raw.shareThanks, defaults.shareThanks),
     rotation: { ...defaults.rotation, ...raw.rotation },
-    dialogue: { ...defaults.dialogue, ...raw.dialogue }
+    dialogue: normalizeGroup(raw.dialogue, defaults.dialogue)
   })
   return parsed.success ? parsed.data : defaults
 }
@@ -309,6 +300,8 @@ function formatTime(iso: string): string {
 function eventIcon(message: string): string {
   if (message.startsWith('【进入事件】')) return 'fa-face-smile'
   if (message.startsWith('【点赞事件】')) return 'fa-heart'
+  if (message.startsWith('【关注事件】')) return 'fa-user-plus'
+  if (message.startsWith('【分享事件】')) return 'fa-share-nodes'
   if (message.startsWith('【礼物事件】')) return 'fa-gift'
   if (message.startsWith('【对话事件】')) return 'fa-comment-dots'
   return 'fa-circle-dot'
@@ -347,9 +340,19 @@ async function openLogin(): Promise<void> {
   }
 }
 
-/** 注销登录：点击逻辑暂不实现 */
-function logout(): void {
-  /* 待实现 */
+/** 注销登录：清登录态并回到未登录（需重新扫码登录） */
+async function logout(): Promise<void> {
+  if (!instance.value) {
+    return
+  }
+  try {
+    await api.logoutInstance(instance.value.id)
+    await store.refresh()
+    instance.value = store.instances.find((i) => i.id === route.params.id) ?? instance.value
+    ElMessage.success('已注销登录')
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : String(e))
+  }
 }
 
 async function pauseInstance(): Promise<void> {
@@ -380,8 +383,8 @@ async function resumeInstance(): Promise<void> {
   }
 }
 
-/** 登录成功后只刷新实例状态，避免覆盖未保存的配置编辑 */
-async function onLoginSucceeded(): Promise<void> {
+/** 登录收尾（成功/取消兜底）后只刷新实例状态，避免覆盖未保存的配置编辑 */
+async function refreshInstanceState(): Promise<void> {
   await store.refresh()
   instance.value = store.instances.find((i) => i.id === route.params.id) ?? instance.value
 }
@@ -391,11 +394,11 @@ async function removeInstance(): Promise<void> {
     return
   }
   try {
-    await ElMessageBox.confirm(
-      `确认删除实例「${instance.value.name}」？其浏览器 Profile 会一并关闭。`,
-      '删除实例',
-      { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' }
-    )
+    await ElMessageBox.confirm(`确认删除实例「${instance.value.name}」？`, '删除实例', {
+      type: 'warning',
+      confirmButtonText: '删除',
+      cancelButtonText: '取消'
+    })
   } catch {
     return
   }
@@ -486,18 +489,6 @@ async function removeInstance(): Promise<void> {
                 </div>
               </div>
               <div class="setting-row">
-                <div class="setting-copy"><div class="setting-title">当前状态</div></div>
-                <div class="control">
-                  <span class="unit">{{ instance.runStatus }} / {{ instance.liveStatus }}</span>
-                </div>
-              </div>
-              <div class="setting-row">
-                <div class="setting-copy"><div class="setting-title">登录账号</div></div>
-                <div class="control">
-                  <span class="unit">{{ instance.loginUsername || '未登录' }}</span>
-                </div>
-              </div>
-              <div class="setting-row">
                 <div class="setting-copy"><div class="setting-title">刷新间隔</div></div>
                 <div class="control">
                   <input
@@ -510,29 +501,49 @@ async function removeInstance(): Promise<void> {
                   <span class="unit">分钟</span>
                 </div>
               </div>
+              <div class="setting-row">
+                <div class="setting-copy">
+                  <div class="setting-title">最大消息队列</div>
+                  <div class="setting-desc">待发送消息超过该数量时丢弃最早的一条</div>
+                </div>
+                <div class="control">
+                  <input
+                    v-model.number="config.maxQueuedMessages"
+                    class="field short"
+                    type="number"
+                    :min="1"
+                    :max="10"
+                    step="1"
+                  />
+                  <span class="unit">条</span>
+                </div>
+              </div>
             </div>
           </div>
         </template>
 
         <template v-else-if="active === 'welcome'">
           <div class="settings-card">
-            <div class="card-head">
-              <div>
-                <h3>欢迎消息</h3>
-                <p>观众进入直播间时自动发送</p>
+            <div class="card-body">
+              <div class="setting-row">
+                <div class="setting-copy">
+                  <div class="setting-title">启用</div>
+                  <div class="setting-desc">观众进入直播间时自动发送</div>
+                </div>
+                <div class="control">
+                  <button
+                    class="toggle"
+                    :class="{ on: config.welcome.enabled }"
+                    :aria-pressed="config.welcome.enabled"
+                    @click="config.welcome.enabled = !config.welcome.enabled"
+                  ></button>
+                </div>
               </div>
-              <button
-                class="toggle"
-                :class="{ on: config.welcome.enabled }"
-                :aria-pressed="config.welcome.enabled"
-                @click="config.welcome.enabled = !config.welcome.enabled"
-              ></button>
-            </div>
-            <div v-if="config.welcome.enabled" class="card-body">
               <MessageGroupFields
+                v-if="config.welcome.enabled"
                 v-model:group="config.welcome"
                 :ai-configured="aiConfigured"
-                :prompt-templates="promptTemplates"
+                :prompt-placeholders="PROMPT_PLACEHOLDERS.welcome.join(' ')"
                 show-level
               />
             </div>
@@ -541,23 +552,26 @@ async function removeInstance(): Promise<void> {
 
         <template v-else-if="active === 'like'">
           <div class="settings-card">
-            <div class="card-head">
-              <div>
-                <h3>点赞消息</h3>
-                <p>观众点赞时自动感谢</p>
+            <div class="card-body">
+              <div class="setting-row">
+                <div class="setting-copy">
+                  <div class="setting-title">启用</div>
+                  <div class="setting-desc">观众点赞时自动感谢</div>
+                </div>
+                <div class="control">
+                  <button
+                    class="toggle"
+                    :class="{ on: config.like.enabled }"
+                    :aria-pressed="config.like.enabled"
+                    @click="config.like.enabled = !config.like.enabled"
+                  ></button>
+                </div>
               </div>
-              <button
-                class="toggle"
-                :class="{ on: config.like.enabled }"
-                :aria-pressed="config.like.enabled"
-                @click="config.like.enabled = !config.like.enabled"
-              ></button>
-            </div>
-            <div v-if="config.like.enabled" class="card-body">
               <MessageGroupFields
+                v-if="config.like.enabled"
                 v-model:group="config.like"
                 :ai-configured="aiConfigured"
-                :prompt-templates="promptTemplates"
+                :prompt-placeholders="PROMPT_PLACEHOLDERS.like.join(' ')"
               />
             </div>
           </div>
@@ -565,23 +579,80 @@ async function removeInstance(): Promise<void> {
 
         <template v-else-if="active === 'giftThanks'">
           <div class="settings-card">
-            <div class="card-head">
-              <div>
-                <h3>感谢礼物消息</h3>
-                <p>收到礼物时自动感谢</p>
+            <div class="card-body">
+              <div class="setting-row">
+                <div class="setting-copy">
+                  <div class="setting-title">启用</div>
+                  <div class="setting-desc">收到礼物时自动感谢</div>
+                </div>
+                <div class="control">
+                  <button
+                    class="toggle"
+                    :class="{ on: config.giftThanks.enabled }"
+                    :aria-pressed="config.giftThanks.enabled"
+                    @click="config.giftThanks.enabled = !config.giftThanks.enabled"
+                  ></button>
+                </div>
               </div>
-              <button
-                class="toggle"
-                :class="{ on: config.giftThanks.enabled }"
-                :aria-pressed="config.giftThanks.enabled"
-                @click="config.giftThanks.enabled = !config.giftThanks.enabled"
-              ></button>
-            </div>
-            <div v-if="config.giftThanks.enabled" class="card-body">
               <MessageGroupFields
+                v-if="config.giftThanks.enabled"
                 v-model:group="config.giftThanks"
                 :ai-configured="aiConfigured"
-                :prompt-templates="promptTemplates"
+                :prompt-placeholders="PROMPT_PLACEHOLDERS.giftThanks.join(' ')"
+              />
+            </div>
+          </div>
+        </template>
+
+        <template v-else-if="active === 'followThanks'">
+          <div class="settings-card">
+            <div class="card-body">
+              <div class="setting-row">
+                <div class="setting-copy">
+                  <div class="setting-title">启用</div>
+                  <div class="setting-desc">观众关注时自动感谢</div>
+                </div>
+                <div class="control">
+                  <button
+                    class="toggle"
+                    :class="{ on: config.followThanks.enabled }"
+                    :aria-pressed="config.followThanks.enabled"
+                    @click="config.followThanks.enabled = !config.followThanks.enabled"
+                  ></button>
+                </div>
+              </div>
+              <MessageGroupFields
+                v-if="config.followThanks.enabled"
+                v-model:group="config.followThanks"
+                :ai-configured="aiConfigured"
+                :prompt-placeholders="PROMPT_PLACEHOLDERS.followThanks.join(' ')"
+              />
+            </div>
+          </div>
+        </template>
+
+        <template v-else-if="active === 'shareThanks'">
+          <div class="settings-card">
+            <div class="card-body">
+              <div class="setting-row">
+                <div class="setting-copy">
+                  <div class="setting-title">启用</div>
+                  <div class="setting-desc">观众分享直播时自动感谢</div>
+                </div>
+                <div class="control">
+                  <button
+                    class="toggle"
+                    :class="{ on: config.shareThanks.enabled }"
+                    :aria-pressed="config.shareThanks.enabled"
+                    @click="config.shareThanks.enabled = !config.shareThanks.enabled"
+                  ></button>
+                </div>
+              </div>
+              <MessageGroupFields
+                v-if="config.shareThanks.enabled"
+                v-model:group="config.shareThanks"
+                :ai-configured="aiConfigured"
+                :prompt-placeholders="PROMPT_PLACEHOLDERS.shareThanks.join(' ')"
               />
             </div>
           </div>
@@ -589,135 +660,172 @@ async function removeInstance(): Promise<void> {
 
         <template v-else-if="active === 'rotation'">
           <div class="settings-card">
-            <div class="card-head">
-              <div>
-                <h3>轮播消息</h3>
-                <p>按最少时间间隔或最少用户消息数自动触发</p>
-              </div>
-              <button
-                class="toggle"
-                :class="{ on: config.rotation.enabled }"
-                :aria-pressed="config.rotation.enabled"
-                @click="config.rotation.enabled = !config.rotation.enabled"
-              ></button>
-            </div>
-            <div v-if="config.rotation.enabled" class="card-body">
+            <div class="card-body">
               <div class="setting-row">
                 <div class="setting-copy">
-                  <div class="setting-title">间隔选项</div>
-                  <div class="setting-desc">至少启用一项；两项同选时需同时满足</div>
+                  <div class="setting-title">启用</div>
+                  <div class="setting-desc">按最少时间间隔或最少用户消息数自动触发</div>
                 </div>
                 <div class="control">
-                  <el-checkbox v-model="config.rotation.byTime">时间</el-checkbox>
-                  <el-checkbox v-model="config.rotation.byMessageCount">消息数</el-checkbox>
+                  <button
+                    class="toggle"
+                    :class="{ on: config.rotation.enabled }"
+                    :aria-pressed="config.rotation.enabled"
+                    @click="config.rotation.enabled = !config.rotation.enabled"
+                  ></button>
                 </div>
               </div>
-              <div v-if="config.rotation.byTime" class="setting-row">
-                <div class="setting-copy">
-                  <div class="setting-title">最少间隔时间</div>
-                  <div class="setting-desc">两次轮播之间的最少时间</div>
+              <template v-if="config.rotation.enabled">
+                <div class="setting-row">
+                  <div class="setting-copy">
+                    <div class="setting-title">间隔选项</div>
+                    <div class="setting-desc">至少启用一项；两项同选时需同时满足</div>
+                  </div>
+                  <div class="control">
+                    <el-checkbox v-model="config.rotation.byTime">时间</el-checkbox>
+                    <el-checkbox v-model="config.rotation.byMessageCount">消息数</el-checkbox>
+                  </div>
                 </div>
-                <div class="control">
-                  <input
-                    v-model.number="config.rotation.intervalSec"
-                    class="field short"
-                    type="number"
-                    :min="1"
-                  />
-                  <span class="unit">秒</span>
+                <div v-if="config.rotation.byTime" class="setting-row">
+                  <div class="setting-copy">
+                    <div class="setting-title">最少间隔时间</div>
+                    <div class="setting-desc">两次轮播之间的最少时间</div>
+                  </div>
+                  <div class="control">
+                    <input
+                      v-model.number="config.rotation.intervalSec"
+                      class="field short"
+                      type="number"
+                      :min="1"
+                    />
+                    <span class="unit">秒</span>
+                  </div>
                 </div>
-              </div>
-              <div v-if="config.rotation.byMessageCount" class="setting-row">
-                <div class="setting-copy">
-                  <div class="setting-title">最少用户消息数</div>
-                  <div class="setting-desc">至少 n 条用户消息后触发轮播</div>
+                <div v-if="config.rotation.byMessageCount" class="setting-row">
+                  <div class="setting-copy">
+                    <div class="setting-title">最少用户消息数</div>
+                    <div class="setting-desc">至少 n 条用户消息后触发轮播</div>
+                  </div>
+                  <div class="control">
+                    <input
+                      v-model.number="config.rotation.messageCount"
+                      class="field short"
+                      type="number"
+                      :min="1"
+                    />
+                    <span class="unit">条</span>
+                  </div>
                 </div>
-                <div class="control">
-                  <input
-                    v-model.number="config.rotation.messageCount"
-                    class="field short"
-                    type="number"
-                    :min="1"
-                  />
-                  <span class="unit">条</span>
+                <div class="setting-row">
+                  <div class="setting-copy">
+                    <div class="setting-title">消息模板</div>
+                    <div class="setting-desc">按选取方式轮换发送</div>
+                  </div>
+                  <div class="control wide">
+                    <TemplateListEditor v-model="config.rotation.templates" />
+                  </div>
                 </div>
-              </div>
-              <div class="setting-row">
-                <div class="setting-copy">
-                  <div class="setting-title">消息模板</div>
-                  <div class="setting-desc">按选取方式轮换发送</div>
+                <div class="setting-row">
+                  <div class="setting-copy">
+                    <div class="setting-title">选取方式</div>
+                    <div class="setting-desc">模板的轮换策略</div>
+                  </div>
+                  <div class="control">
+                    <el-radio-group v-model="config.rotation.pickMode">
+                      <el-radio value="random">随机</el-radio>
+                      <el-radio value="sequential">顺序</el-radio>
+                    </el-radio-group>
+                  </div>
                 </div>
-                <div class="control wide">
-                  <TemplateListEditor v-model="config.rotation.templates" />
-                </div>
-              </div>
-              <div class="setting-row">
-                <div class="setting-copy">
-                  <div class="setting-title">选取方式</div>
-                  <div class="setting-desc">模板的轮换策略</div>
-                </div>
-                <div class="control">
-                  <el-radio-group v-model="config.rotation.pickMode">
-                    <el-radio value="random">随机</el-radio>
-                    <el-radio value="sequential">顺序</el-radio>
-                  </el-radio-group>
-                </div>
-              </div>
+              </template>
             </div>
           </div>
         </template>
 
         <template v-else-if="active === 'dialogue'">
           <div class="settings-card">
-            <div class="card-head">
-              <div>
-                <h3>对话</h3>
-                <p>与弹幕观众的自动对话回复</p>
-              </div>
-              <button
-                class="toggle"
-                :class="{ on: config.dialogue.enabled }"
-                :aria-pressed="config.dialogue.enabled"
-                @click="toggleDialogue"
-              ></button>
-            </div>
-            <div v-if="config.dialogue.enabled" class="card-body">
+            <div class="card-body">
               <div class="setting-row">
                 <div class="setting-copy">
-                  <div class="setting-title">触发方式</div>
-                  <div class="setting-desc">对话回复的实现方式</div>
+                  <div class="setting-title">启用</div>
+                  <div class="setting-desc">与弹幕观众的自动对话回复</div>
                 </div>
                 <div class="control">
-                  <el-radio-group v-model="config.dialogue.trigger">
-                    <el-radio value="ai" :disabled="!aiConfigured">AI</el-radio>
-                    <el-radio value="webhook">Webhook</el-radio>
-                  </el-radio-group>
+                  <button
+                    class="toggle"
+                    :class="{ on: config.dialogue.enabled }"
+                    :aria-pressed="config.dialogue.enabled"
+                    @click="toggleDialogue"
+                  ></button>
                 </div>
               </div>
-              <div v-if="config.dialogue.trigger === 'webhook'" class="setting-row">
-                <div class="setting-copy">
-                  <div class="setting-desc">该版本暂未支持</div>
+              <template v-if="config.dialogue.enabled">
+                <div class="setting-row">
+                  <div class="setting-copy">
+                    <div class="setting-title">触发方式</div>
+                    <div class="setting-desc">对话回复的实现方式</div>
+                  </div>
+                  <div class="control">
+                    <el-radio-group v-model="config.dialogue.trigger">
+                      <el-radio value="ai" :disabled="!aiConfigured">AI</el-radio>
+                      <el-radio value="webhook">Webhook</el-radio>
+                    </el-radio-group>
+                  </div>
                 </div>
-              </div>
-              <div v-if="config.dialogue.trigger === 'ai'" class="setting-row">
-                <div class="setting-copy">
-                  <div class="setting-title">提示词模板</div>
-                  <div class="setting-desc">在「设置」中维护，此处仅选择</div>
+                <div v-if="config.dialogue.trigger === 'webhook'" class="setting-row">
+                  <div class="setting-copy">
+                    <div class="setting-desc">该版本暂未支持</div>
+                  </div>
                 </div>
-                <div class="control">
-                  <el-select
-                    v-model="config.dialogue.promptTemplateId"
-                    placeholder="选择提示词模板"
-                  >
-                    <el-option
-                      v-for="tpl in promptTemplates"
-                      :key="tpl.id"
-                      :value="tpl.id"
-                      :label="tpl.label"
+                <div v-if="config.dialogue.trigger === 'ai'" class="setting-row">
+                  <div class="setting-copy">
+                    <div class="setting-title">systemPrompt</div>
+                    <div class="setting-desc">
+                      系统提示词：角色定位与输出规则（新建实例时拷贝自设置，此处修改不回写）
+                    </div>
+                  </div>
+                  <div class="control wide">
+                    <textarea
+                      v-model="config.dialogue.systemPrompt"
+                      class="field"
+                      rows="4"
+                      placeholder="系统提示词"
+                    ></textarea>
+                  </div>
+                </div>
+                <div v-if="config.dialogue.trigger === 'ai'" class="setting-row">
+                  <div class="setting-copy">
+                    <div class="setting-title">userPrompt</div>
+                    <div class="setting-desc">
+                      用户提示词：事件与数据描述；{{ PROMPT_PLACEHOLDERS.reply.join(' ') }}
+                      占位符填充，[方括号]内为可选段（新建实例时拷贝自设置，此处修改不回写）
+                    </div>
+                  </div>
+                  <div class="control wide">
+                    <textarea
+                      v-model="config.dialogue.userPrompt"
+                      class="field"
+                      rows="4"
+                      placeholder="用户提示词"
+                    ></textarea>
+                  </div>
+                </div>
+                <div v-if="config.dialogue.trigger === 'ai'" class="setting-row">
+                  <div class="setting-copy">
+                    <div class="setting-title">最大历史消息数</div>
+                    <div class="setting-desc">调用 AI 前按此保留最近的对话历史，更旧的丢弃</div>
+                  </div>
+                  <div class="control">
+                    <input
+                      v-model.number="config.dialogue.maxHistoryMessages"
+                      class="field short"
+                      type="number"
+                      :min="1"
                     />
-                  </el-select>
+                    <span class="unit">条</span>
+                  </div>
                 </div>
-              </div>
+              </template>
             </div>
           </div>
         </template>
@@ -725,32 +833,18 @@ async function removeInstance(): Promise<void> {
     </div>
 
     <div v-if="tab === 'events'" class="settings-card log-card">
-      <div class="event-filter">
-        <button
-          v-for="opt in eventFilterOptions"
-          :key="opt.value"
-          class="filter-chip"
-          :class="{ active: eventFilter === opt.value }"
-          @click="eventFilter = opt.value"
-        >
-          {{ opt.label }}
-        </button>
-      </div>
-      <div v-if="filteredEvents.length === 0" class="card-body">
+      <div v-if="eventLogs.length === 0" class="card-body">
         <div class="setting-row">
           <div class="setting-copy">
             <div class="setting-desc">
-              {{
-                eventLogs.length === 0
-                  ? '暂无事件：开启欢迎 / 点赞 / 感谢礼物 / 对话等功能后，捕获到的事件会显示在这里'
-                  : '该功能暂无事件'
-              }}
+              暂无事件：开启欢迎 / 点赞 / 感谢礼物 / 感谢关注 / 感谢分享 /
+              对话等功能后，捕获到的事件会显示在这里
             </div>
           </div>
         </div>
       </div>
       <div v-else class="card-body">
-        <div v-for="log in filteredEvents" :key="log.id" class="log-line" :title="log.message">
+        <div v-for="log in eventLogs" :key="log.id" class="log-line" :title="log.message">
           <i class="fa-solid" :class="eventIcon(log.message)"></i>
           <span class="log-time">{{ formatTime(log.createdAt) }}</span>
           <span class="log-text">{{ log.message }}</span>
@@ -788,7 +882,11 @@ async function removeInstance(): Promise<void> {
       </div>
     </div>
 
-    <LoginQrDialog v-model="loginVisible" @succeeded="onLoginSucceeded" />
+    <LoginQrDialog
+      v-model="loginVisible"
+      @succeeded="refreshInstanceState"
+      @cancelled="refreshInstanceState"
+    />
   </div>
   <el-skeleton v-else :rows="6" animated />
 </template>

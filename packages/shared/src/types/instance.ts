@@ -6,7 +6,7 @@
  * - created: 创建完成、未登录
  * - logging_in: 登录中（二维码已展示，等待扫码）
  * - running: 正在运行（未开播按间隔刷新直播间；开播执行功能逻辑）
- * - paused: 暂停（语义依开播状态：未开播→暂停自动刷新；开播→暂停功能逻辑）
+ * - paused: 暂停（暂停整个实例：释放页面会话并停止定时刷新，开播中功能随之停止）
  * - login_expired: 登录失效（自动刷新已暂停，需重新登录）
  */
 export type InstanceRunStatus =
@@ -40,6 +40,8 @@ export interface MonitorInstance {
   loginUsername: string
   runStatus: InstanceRunStatus
   liveStatus: LiveStatus
+  /** 暂停来源：`host`=主播指令（/stop）暂停（红色指示）；null=用户暂停 */
+  pausedBy: 'host' | null
   createdAt: string
   updatedAt: string
 }

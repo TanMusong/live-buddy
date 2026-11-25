@@ -92,26 +92,6 @@
   overflow: hidden;
 }
 
-.card-head {
-  padding: 15px 17px 12px;
-  border-bottom: 1px solid #292c36;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.card-head h3 {
-  font-size: 12px;
-  margin: 0;
-  font-weight: 650;
-}
-
-.card-head p {
-  font-size: 10px;
-  color: var(--lb-muted);
-  margin: 3px 0 0;
-}
-
 .card-body {
   padding: 2px 17px;
 }
@@ -154,6 +134,12 @@
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
+}
+
+/* 内容较宽的控件（输入+单位+勾选等）：按内容扩宽，仍贴右 */
+.control.auto {
+  width: auto;
+  min-width: 220px;
 }
 
 .control.wide {
@@ -471,8 +457,11 @@ textarea.field {
   filter: brightness(1.12);
 }
 
-/* 模板待删除标记：删除线提示，保存时才真正删除 */
-.template-pending-delete .field {
-  text-decoration: line-through;
-  opacity: 0.55;
+/* AI 测试：配置缺失字段标红 */
+.field.field-error {
+  border-color: var(--lb-red);
+}
+
+.el-select.is-error .el-select__wrapper {
+  border-color: var(--lb-red);
 }

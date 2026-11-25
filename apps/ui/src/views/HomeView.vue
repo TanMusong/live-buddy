@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import type { MonitorInstance } from '@livebuddy/shared'
@@ -74,19 +74,17 @@ interface StatusView {
 function statusOf(instance: MonitorInstance): StatusView {
   switch (instance.runStatus) {
     case 'initializing':
-      return { label: '初始化中', dot: 'blue-dot', desc: '正在启动浏览器…' }
+      return { label: '初始化中', dot: 'blue-dot', desc: '' }
     case 'created':
-      return { label: '未登录', dot: 'gray-dot', desc: '待扫码登录' }
+      return { label: '未登录', dot: 'blue-dot', desc: '待扫码登录' }
     case 'logging_in':
       return { label: '未登录', dot: 'blue-dot', desc: '扫码登录中' }
-    // 暂停与已停止语义一致，显示相同
+    // 暂停/停止：暂停整个实例（释放页面会话并停止定时刷新），不按开播状态区分
     case 'paused':
     case 'stopped':
-      return {
-        label: '暂停',
-        dot: 'amber-dot',
-        desc: instance.liveStatus === 'live' ? '已暂停自动回复' : '已暂停自动刷新'
-      }
+      return instance.pausedBy === 'host'
+        ? { label: '主播暂停', dot: 'red-dot', desc: '' }
+        : { label: '暂停', dot: 'gray-dot', desc: '' }
     case 'running':
       return instance.liveStatus === 'live'
         ? { label: '正在执行', dot: 'green-dot', desc: instance.roomTitle || '已连接' }
@@ -94,7 +92,7 @@ function statusOf(instance: MonitorInstance): StatusView {
     case 'login_expired':
       return { label: '登录失效', dot: 'red-dot', desc: '需重新登录' }
     case 'error':
-      return { label: '错误', dot: 'red-dot', desc: '需要处理' }
+      return { label: '错误', dot: 'red-dot', desc: '执行异常' }
     default:
       return { label: '已停止', dot: 'gray-dot', desc: '' }
   }
@@ -131,6 +129,15 @@ function stateAction(runStatus: string): StateAction {
 /** 已加载成功的主播头像（未就绪时显示平台图标） */
 const avatarLoaded = ref<Record<string, boolean>>({})
 
+/** 头像缓存版本：实例列表刷新时递增，驱动 <img> 重新取图（头像可能在刷新前一刻才缓存好） */
+const avatarVersion = ref(0)
+watch(
+  () => store.instances,
+  () => {
+    avatarVersion.value += 1
+  }
+)
+
 function platformIconUrl(platform: string): string {
   return `/platforms/${platform}-64.png`
 }
@@ -139,13 +146,9 @@ function platformMiniUrl(platform: string): string {
   return `/platforms/${platform}-32.png`
 }
 
-/** 登录成功后获取主播头像（后端代理下载，前端不直接请求平台 URL） */
-function showAvatar(instance: MonitorInstance): boolean {
-  return instance.loginUsername !== '' || instance.runStatus === 'running'
-}
-
+/** 主播头像（后端代理下载，前端不直接请求平台 URL；登录前即可缓存，失败回退平台图标） */
 function avatarUrl(instanceId: string): string {
-  return `/api/instances/${instanceId}/avatar`
+  return `/api/instances/${instanceId}/avatar?v=${avatarVersion.value}`
 }
 
 function formatTime(iso: string): string {
@@ -319,7 +322,6 @@ async function changeRunState(id: string, op: 'pause' | 'resume'): Promise<void>
           <div class="platform-icon">
             <img class="platform-img" :src="platformIconUrl(instance.platform)" alt="平台图标" />
             <img
-              v-if="showAvatar(instance)"
               class="platform-img avatar-img"
               :class="{ visible: avatarLoaded[instance.id] }"
               :src="avatarUrl(instance.id)"
@@ -369,6 +371,7 @@ async function changeRunState(id: string, op: 'pause' | 'resume'): Promise<void>
     <section class="panel">
       <div class="panel-head">
         <div class="panel-title">最近运行日志</div>
+        <a class="view-all" @click="router.push('/logs')">查看全部</a>
       </div>
       <div v-if="store.logs.length === 0" class="log-empty">暂无日志</div>
       <div v-for="log in store.logs" :key="log.id" class="log-row">
@@ -379,11 +382,13 @@ async function changeRunState(id: string, op: 'pause' | 'resume'): Promise<void>
       </div>
     </section>
 
-    <CreateInstanceDialog
-      v-model="createVisible"
-      @created="(inst) => router.push(`/instances/${inst.id}`)"
+    <CreateInstanceDialog v-model="createVisible" @created="(inst) => openLogin(inst.id)" />
+    <LoginQrDialog
+      v-model="loginVisible"
+      @retry="retryLogin"
+      @succeeded="store.refresh()"
+      @cancelled="store.refresh()"
     />
-    <LoginQrDialog v-model="loginVisible" @retry="retryLogin" @succeeded="store.refresh()" />
   </div>
 </template>
 
@@ -871,6 +876,17 @@ async function changeRunState(id: string, op: 'pause' | 'resume'): Promise<void>
 .panel-title {
   font-size: 12px;
   font-weight: 600;
+}
+
+.view-all {
+  color: #a99fff;
+  font-size: 11px;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.view-all:hover {
+  text-decoration: underline;
 }
 
 .log-empty {

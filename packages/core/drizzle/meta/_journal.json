@@ -64,6 +64,13 @@
       "when": 1795099729050,
       "tag": "0008_bizarre_squirrel_girl",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1795529010300,
+      "tag": "0009_goofy_ultragirl",
+      "breakpoints": true
     }
   ]
 }

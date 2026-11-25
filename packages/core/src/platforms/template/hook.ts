@@ -26,6 +26,10 @@ export const hook: PlatformHookScript = {
     return {}
   },
 
+  observeRoomFacts(_page: Page): void {
+    // 空实现：不观测时 pageFacts 恒为空
+  },
+
   async subscribeMessages(_page: Page, _emit: PlatformEventEmitter): Promise<() => void> {
     throw new Error('template 平台 hook 脚本未实现: subscribeMessages')
   }

@@ -77,7 +77,16 @@ export class AvatarService {
       return null
     }
     try {
-      const context = await this.browsers.start({ instanceId, headless: true })
+      // 头像解析只在实例已持有（或本就应持有，如登录/运行中）浏览器会话时进行，
+      // 不为未登录/暂停等状态单独创建 BrowserContext（按需创建原则，见 D17）
+      const context =
+        this.browsers.get(instanceId) ??
+        (instance.runStatus === 'running' || instance.runStatus === 'logging_in'
+          ? await this.browsers.acquire(instanceId)
+          : undefined)
+      if (!context) {
+        return null
+      }
       const page = context.pages()[0] ?? (await context.newPage())
       const roomUrl = this.platforms.get(instance.platform).roomUrl(instance.roomId)
       const avatarUrl = await captureAvatarUrl(page, roomUrl)

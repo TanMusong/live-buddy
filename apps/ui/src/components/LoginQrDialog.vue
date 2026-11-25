@@ -1,9 +1,16 @@
 <script setup lang="ts">
 import { watch } from 'vue'
+import { ElMessage } from 'element-plus'
+import { api } from '@/api/client'
 import { useLoginStore } from '@/stores/login'
 
 const props = defineProps<{ modelValue: boolean }>()
-const emit = defineEmits<{ 'update:modelValue': [value: boolean]; retry: []; succeeded: [] }>()
+const emit = defineEmits<{
+  'update:modelValue': [value: boolean]
+  retry: []
+  succeeded: []
+  cancelled: []
+}>()
 
 const loginStore = useLoginStore()
 
@@ -17,9 +24,27 @@ watch(
   }
 )
 
-function close(): void {
+/**
+ * 关闭弹窗：未展示过二维码时不可能已扫码——直接回未登录（不导航判定）；
+ * 已展示二维码则导航站点判定登录状态兜底（扫码可能已在手机完成），
+ * 据此把实例落到运行/未登录，避免卡在登录中；结果通知外层刷新。
+ */
+async function close(): Promise<void> {
+  const instanceId = loginStore.activeInstanceId
+  const inProgress = loginStore.status === 'waiting' || loginStore.status === 'scanned'
+  const qrShown = Boolean(loginStore.qrImage)
   loginStore.close()
   emit('update:modelValue', false)
+  if (!inProgress || !instanceId) {
+    return
+  }
+  try {
+    const result = await api.cancelLogin(instanceId, qrShown)
+    ElMessage.success(result.loggedIn ? '扫码已完成，登录成功' : '已取消登录')
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : String(e))
+  }
+  emit('cancelled')
 }
 
 function retry(): void {
@@ -66,9 +91,13 @@ function retry(): void {
             class="qr-image"
           />
           <el-skeleton v-else :rows="6" animated />
+          <div v-if="loginStore.status === 'scanned'" class="qr-scanned">
+            <i class="fa-solid fa-circle-check"></i>
+            <span>扫码成功</span>
+          </div>
         </div>
         <p class="qr-tip">{{ loginStore.message }}</p>
-        <p class="qr-tip">请使用「抖音 APP」扫一扫；二维码会自动刷新，无需抢时间</p>
+        <p class="qr-tip">每个账号只能存在于一个直播间，不同实例登录相同账号会可能造成冲突</p>
       </template>
     </div>
   </el-dialog>
@@ -92,6 +121,29 @@ function retry(): void {
   border: 1px solid #e4e7ed;
   border-radius: 8px;
   overflow: hidden;
+  position: relative;
+}
+
+/* 扫码成功：二维码上叠加绿色 √ 与「扫码成功」 */
+.qr-scanned {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: rgba(255, 255, 255, 0.88);
+}
+
+.qr-scanned i {
+  font-size: 48px;
+  color: #67c23a;
+}
+
+.qr-scanned span {
+  font-size: 15px;
+  color: #303133;
 }
 
 .qr-image {

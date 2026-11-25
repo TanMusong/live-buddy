@@ -12,7 +12,8 @@ export default tseslint.config(
       '**/data/**',
       '**/coverage/**',
       '**/*.d.ts',
-      'temp/**'
+      'temp/**',
+      '.login-lab/**'
     ]
   },
   js.configs.recommended,
@@ -23,7 +24,13 @@ export default tseslint.config(
     languageOptions: {
       globals: {
         crypto: 'readonly',
-        window: 'readonly'
+        window: 'readonly',
+        document: 'readonly',
+        setInterval: 'readonly',
+        clearInterval: 'readonly',
+        setTimeout: 'readonly',
+        clearTimeout: 'readonly',
+        HTMLCanvasElement: 'readonly'
       }
     },
     rules: {
@@ -64,6 +71,15 @@ export default tseslint.config(
     },
     rules: {
       '@typescript-eslint/no-require-imports': 'off'
+    }
+  },
+  {
+    files: ['**/scripts/**/*.mjs'],
+    languageOptions: {
+      globals: {
+        process: 'readonly',
+        console: 'readonly'
+      }
     }
   },
   prettier

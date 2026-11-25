@@ -28,6 +28,8 @@ export const instances = sqliteTable('instances', {
   platformConfig: text('platform_config'),
   runStatus: text('run_status').$type<InstanceRunStatus>().notNull().default('created'),
   liveStatus: text('live_status').$type<LiveStatus>().notNull().default('unknown'),
+  /** 暂停来源：`host`=主播指令（/stop）暂停；null=用户暂停 */
+  pausedBy: text('paused_by').$type<'host' | null>(),
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull()
 })

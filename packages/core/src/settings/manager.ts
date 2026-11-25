@@ -4,14 +4,11 @@ import {
   createDefaultAppSettings,
   normalizeAppSettings,
   type AppEnvLike,
-  type AppSettings,
-  type DouyinPlatformConfig,
-  type PromptCategory
+  type AppSettings
 } from '@livebuddy/shared'
 import type { Db } from '../db'
 import { appSettings } from '../db'
 import type { LiveEventBus } from '../events/bus'
-import type { MonitorInstanceManager } from '../instances/manager'
 
 const SINGLETON_ID = 'singleton'
 
@@ -55,73 +52,4 @@ export class SettingsManager {
       payload: {}
     })
   }
-}
-
-/**
- * 提示词模板删除后的实例侧收尾：引用被删模板的实例配置自动切回该类默认模板
- * （欢迎/点赞/感谢礼物/对话分别引用 欢迎/点赞/感谢礼物/回复 四类模板）。
- * 通过 setPlatformConfig 落盘并广播 `instance.config_changed`，运行中逻辑即刻生效。
- * @returns 受影响的实例数
- */
-export function retargetInstancePromptTemplates(
-  instances: MonitorInstanceManager,
-  before: AppSettings,
-  after: AppSettings
-): number {
-  const retarget = new Map<string, string>()
-  for (const promptCategory of Object.keys(after.prompts) as PromptCategory[]) {
-    const afterIds = new Set(after.prompts[promptCategory].map((t) => t.id))
-    const fallback = after.prompts[promptCategory][0]?.id ?? ''
-    for (const template of before.prompts[promptCategory]) {
-      if (!afterIds.has(template.id) && fallback) {
-        retarget.set(template.id, fallback)
-      }
-    }
-  }
-  if (retarget.size === 0) {
-    return 0
-  }
-  let affected = 0
-  for (const instance of instances.list()) {
-    const config = instances.getPlatformConfig(instance.id) as DouyinPlatformConfig | null
-    if (!config) {
-      continue
-    }
-    let changed = false
-    const next: DouyinPlatformConfig = {
-      platform: 'douyin',
-      welcome: { ...config.welcome },
-      like: { ...config.like },
-      giftThanks: { ...config.giftThanks },
-      rotation: { ...config.rotation },
-      dialogue: { ...config.dialogue }
-    }
-    const retargeted = {
-      welcome: retarget.get(config.welcome.promptTemplateId),
-      like: retarget.get(config.like.promptTemplateId),
-      giftThanks: retarget.get(config.giftThanks.promptTemplateId),
-      dialogue: retarget.get(config.dialogue.promptTemplateId)
-    }
-    if (retargeted.welcome) {
-      next.welcome.promptTemplateId = retargeted.welcome
-      changed = true
-    }
-    if (retargeted.like) {
-      next.like.promptTemplateId = retargeted.like
-      changed = true
-    }
-    if (retargeted.giftThanks) {
-      next.giftThanks.promptTemplateId = retargeted.giftThanks
-      changed = true
-    }
-    if (retargeted.dialogue) {
-      next.dialogue.promptTemplateId = retargeted.dialogue
-      changed = true
-    }
-    if (changed) {
-      instances.setPlatformConfig(instance.id, next)
-      affected++
-    }
-  }
-  return affected
 }

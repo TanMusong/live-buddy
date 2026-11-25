@@ -2,6 +2,7 @@ import type { Page } from 'playwright'
 import type { LiveEvent } from '@livebuddy/shared'
 import type { AvatarService } from '../avatars/service'
 import type { BrowserInstanceManager } from '../browser/manager'
+import { publicErrorText } from '../errors'
 import type { LiveEventBus } from '../events/bus'
 import type { MonitorInstanceManager } from '../instances/manager'
 import type { LogRecorder } from '../logs/recorder'
@@ -11,14 +12,14 @@ import type { PlatformRegistry } from '../platforms/registry'
 /**
  * 实例运行时编排（与用户确认的运行设计一致）：
  *
- * 1. 实例创建即启动 headless 浏览器；不论实例什么状态浏览器持续运行
+ * 1. BrowserContext 按需创建：仅登录与运行需要浏览器会话（登录态经 storageState 恢复，见 D17）
  * 2. 登录时浏览器访问登录页执行登录；登录成功后网页导航到直播间，最多只保留一个网页
  * 3. 未开播：按实例设置的间隔刷新网页，每次刷新同步头像/登录用户名/开播状态
  * 4. 判定开播：执行实例功能逻辑（消息捕获经事件总线分发；发送类自动化待接入）
  * 5. 收到直播间关闭事件（消息流结束标记）：重新计时，回到按间隔刷新
- * 6. 刷新时发现登录失效（request 数据）：置登录失效，停止自动刷新并停页
- * 7. 暂停（无论开播与否）/错误：停止循环并停页（about:blank 降内存）；恢复则导航回直播间继续
- * 8. 删除实例才真正关闭浏览器
+ * 6. 刷新时发现登录失效（request 数据）：置登录失效，停止自动刷新并释放会话
+ * 7. 暂停/停止/错误/登录失效/未登录：停止循环并释放 BrowserContext；无活跃 Context 时 Chromium 一并关闭
+ * 8. 恢复运行/重新登录：按需重建 Context 与网页继续
  */
 export class InstanceRunner {
   private readonly loops = new Map<
@@ -58,43 +59,23 @@ export class InstanceRunner {
     })
   }
 
-  /** 创建实例后的初始化：启动浏览器（成功→未登录；失败→错误） */
+  /** 创建实例后的初始化：无需浏览器（Context 按需创建），状态置为未登录 */
   async initialize(instanceId: string): Promise<void> {
-    try {
-      await this.browsers.start({ instanceId, headless: true })
+    const current = this.instances.get(instanceId)
+    if (current?.runStatus === 'initializing') {
       this.instances.setRunStatus(instanceId, 'created')
-    } catch (e) {
-      this.logs.append(instanceId, `初始化失败：${errText(e)}`, 'error')
-      try {
-        this.instances.setRunStatus(instanceId, 'error')
-      } catch {
-        // 状态不允许时忽略
-      }
     }
   }
 
-  /** 进程启动：为全部实例常开浏览器；运行中的进入直播间循环，其余停页待命 */
+  /** 进程启动：运行中的实例进直播间循环；其余状态无活跃会话，待命即可 */
   startAll(): void {
     for (const instance of this.instances.list()) {
-      void (async () => {
-        try {
-          await this.browsers.start({ instanceId: instance.id, headless: true })
-          const current = this.instances.get(instance.id)
-          if (!current) {
-            return
-          }
-          if (current.runStatus === 'initializing') {
-            // 上个进程中断在初始化途中
-            this.instances.setRunStatus(instance.id, 'created')
-          } else if (current.runStatus === 'running') {
-            await this.enterRoom(instance.id)
-          } else {
-            await this.park(instance.id)
-          }
-        } catch (e) {
-          this.logs.append(instance.id, `浏览器启动失败：${errText(e)}`, 'error')
-        }
-      })()
+      if (instance.runStatus === 'initializing') {
+        // 上个进程中断在初始化途中
+        this.instances.setRunStatus(instance.id, 'created')
+      } else if (instance.runStatus === 'running') {
+        void this.enterRoom(instance.id)
+      }
     }
   }
 
@@ -114,20 +95,21 @@ export class InstanceRunner {
   private onStatusChanged(instanceId: string, runStatus: string): void {
     switch (runStatus) {
       case 'running':
-        // 登录成功/恢复：导航到直播间，按开播状态继续
+        // 登录成功/恢复：按需取得会话并导航到直播间，按开播状态继续
         void this.enterRoom(instanceId)
         break
       case 'logging_in':
-        // 登录流程接管网页，停掉既有循环
+        // 登录流程接管网页（会话由登录服务按需创建），停掉既有循环
         this.stopLoop(instanceId)
         break
+      case 'created':
       case 'paused':
       case 'stopped':
       case 'error':
       case 'login_expired':
-        // 暂停/停止/错误/登录失效：停止循环并停页（浏览器保持运行）
+        // 未登录/暂停/停止/错误/登录失效：停止循环并释放会话（登录态落盘，Chromium 按需关闭）
         this.stopLoop(instanceId)
-        void this.park(instanceId)
+        void this.browsers.release(instanceId)
         break
       default:
         break
@@ -142,8 +124,9 @@ export class InstanceRunner {
     }
     this.stopLoop(instanceId)
     let unsubscribe: (() => void) | undefined
+    let page: Page | undefined
     try {
-      const page = await this.ensurePage(instanceId)
+      page = await this.ensurePage(instanceId)
       const pack = this.platforms.get(instance.platform)
       // 先订阅再进房：im/fetch 历史批与 WS 消息流都在页面加载期建立，
       // 订阅晚于导航会错过（实测事件量 15 vs 128 / 15 秒）
@@ -179,10 +162,13 @@ export class InstanceRunner {
       }
       unsubscribe()
       unsubscribe = undefined
+      // 按间隔查开播状态：每次查询后关闭页面，下次刷新再开（省资源）
+      await page.close().catch(() => undefined)
       this.scheduleRefresh(instanceId)
     } catch (e) {
       unsubscribe?.()
       this.logs.append(instanceId, `进入直播间失败：${errText(e)}`, 'warn')
+      await page?.close().catch(() => undefined)
       this.scheduleRefresh(instanceId)
     }
   }
@@ -198,7 +184,6 @@ export class InstanceRunner {
       void this.recheckLive(instanceId)
     }, 60_000)
     loop.timer.unref?.()
-    this.logs.append(instanceId, '开播中：功能逻辑执行（消息捕获已接入）')
   }
 
   /** 开播中的定期复核：状态已不是直播则按「直播间关闭」处理 */
@@ -215,11 +200,14 @@ export class InstanceRunner {
       const pack = this.platforms.get(instance.platform)
       const status = await pack.hook.detectLiveStatus(loop.page)
       if (status !== 'live') {
-        this.logs.append(instanceId, '复核判定下播（下播事件可能丢失），回到间隔刷新')
         this.onStreamEnded(instanceId)
       }
     } catch {
-      // 复核失败不打断功能逻辑，下轮再查
+      // 页面/会话已死亡（如 Chromium 崩溃）：回到间隔刷新以重建会话；其余失败下轮再查
+      if (loop.page.isClosed() || !this.browsers.get(instanceId)) {
+        this.logs.append(instanceId, '环境会话已失效，回到间隔刷新重建', 'warn')
+        this.onStreamEnded(instanceId)
+      }
     }
   }
 
@@ -271,22 +259,9 @@ export class InstanceRunner {
     }
   }
 
-  /** 停页待命：导航到空页面（保留唯一网页与浏览器会话，降内存） */
-  private async park(instanceId: string): Promise<void> {
-    try {
-      const context = this.browsers.get(instanceId)
-      const page = context?.pages()[0]
-      if (page && !page.isClosed()) {
-        await page.goto('about:blank').catch(() => undefined)
-      }
-    } catch {
-      // 停页失败不影响状态
-    }
-  }
-
-  /** 唯一网页：复用既有页面，不新建第二个 */
+  /** 唯一网页：按需取得实例会话并复用既有页面，不新建第二个 */
   private async ensurePage(instanceId: string): Promise<Page> {
-    const context = await this.browsers.start({ instanceId, headless: true })
+    const context = await this.browsers.acquire(instanceId)
     const pages = context.pages()
     return pages[0] ?? (await context.newPage())
   }
@@ -308,7 +283,11 @@ export class InstanceRunner {
     if (loop.timer) {
       clearTimeout(loop.timer)
     }
-    loop.unsubscribe?.()
+    try {
+      loop.unsubscribe?.()
+    } catch {
+      // 页面已关闭时清理监听可能抛错，忽略
+    }
     loop.mode = 'idle'
     loop.timer = undefined
     loop.unsubscribe = undefined
@@ -317,5 +296,5 @@ export class InstanceRunner {
 }
 
 function errText(e: unknown): string {
-  return e instanceof Error ? e.message : String(e)
+  return publicErrorText(e)
 }

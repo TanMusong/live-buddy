@@ -20,6 +20,18 @@ export const router = createRouter({
       name: 'settings',
       component: () => import('../views/SettingsView.vue'),
       meta: { title: '设置' }
+    },
+    {
+      path: '/logs',
+      name: 'logs',
+      component: () => import('../views/LogsView.vue'),
+      meta: { title: '日志' }
+    },
+    {
+      path: '/status',
+      name: 'status',
+      component: () => import('../views/StatusView.vue'),
+      meta: { title: '状态' }
     }
   ]
 })

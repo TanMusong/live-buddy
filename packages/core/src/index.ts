@@ -1,6 +1,7 @@
 import { loadEnv, type AppEnv } from '@livebuddy/shared'
 import { AiClient } from './ai/client'
-import { AutomationRegistry } from './automation/registry'
+import { enforceAiDialoguePolicy } from './automation/ai-gate'
+import { AutomationService } from './automation/service'
 import { AvatarService } from './avatars/service'
 import { BrowserInstanceManager } from './browser/manager'
 import { createDb, type Db } from './db'
@@ -14,6 +15,7 @@ import { douyinPack } from './platforms/douyin'
 import { PlatformRegistry } from './platforms/registry'
 import { RuntimeConfigCache } from './runtime/config-cache'
 import { InstanceRunner } from './runtime/instance-runner'
+import { BrowserMetricsSampler } from './runtime/metrics'
 import { InstanceScriptRuntime } from './scripts/runtime'
 import { SettingsManager } from './settings/manager'
 
@@ -25,7 +27,8 @@ export interface Core {
   platforms: PlatformRegistry
   browsers: BrowserInstanceManager
   instances: MonitorInstanceManager
-  automations: AutomationRegistry
+  /** 自动化服务：事件分发给发送类处理器 + 手动发送入口 */
+  automations: AutomationService
   scripts: InstanceScriptRuntime
   login: LoginService
   logs: LogRecorder
@@ -37,6 +40,8 @@ export interface Core {
   runtimeConfig: RuntimeConfigCache
   /** 实例运行时编排（浏览器常开、按间隔刷新、开播功能、暂停/登录失效语义） */
   runner: InstanceRunner
+  /** 浏览器指标采样（状态页：CPU/内存曲线与 BrowserContext/页面占用） */
+  metrics: BrowserMetricsSampler
   /** 主播头像服务（服务端下载缓存，前端不直接请求平台 URL） */
   avatars: AvatarService
   /** 释放所有资源（关闭数据库、浏览器等） */
@@ -61,19 +66,40 @@ export function createCore(options: CreateCoreOptions = {}): Core {
   const events = new LiveEventBus()
   const platforms = new PlatformRegistry()
   platforms.register(douyinPack)
-  const browsers = new BrowserInstanceManager(paths.profilesDir, env.LB_CHROMIUM_EXECUTABLE)
+  const browsers = new BrowserInstanceManager(
+    paths.loginsDir,
+    paths.profilesDir,
+    env.LB_CHROMIUM_EXECUTABLE
+  )
   const instances = new MonitorInstanceManager(db, events)
-  const automations = new AutomationRegistry()
   const scripts = new InstanceScriptRuntime()
-  const login = new LoginService({ instances, platforms, browsers, scripts, events })
+  const avatars = new AvatarService(instances, browsers, platforms, paths.avatarsDir, events)
+  const login = new LoginService({ instances, platforms, browsers, scripts, events, avatars })
   const logs = new LogRecorder(db)
   logs.attach(events)
   const settings = new SettingsManager(db, events)
   const runtimeConfig = new RuntimeConfigCache(instances, settings, events, env)
   // 执行过程统一经 RuntimeConfigCache 读最新配置（D14）：保存即生效，无需重启实例
   const ai = new AiClient(() => runtimeConfig.getAppSettings())
-  const avatars = new AvatarService(instances, browsers, platforms, paths.avatarsDir, events)
+  // 发送类自动化：事件分发给欢迎/点赞/礼物/轮播/对话处理器（需 ai 与 logs，故在此组装）
+  const automations = new AutomationService({
+    events,
+    instances,
+    browsers,
+    platforms,
+    runtimeConfig,
+    ai,
+    logs
+  })
+  // 全局 AI 关闭 → 自动关闭实例「AI 回复」的对话设置（先扫一遍存量，再随 settings.changed 生效）
+  enforceAiDialoguePolicy({
+    events,
+    instances,
+    logs,
+    getAppSettings: () => runtimeConfig.getAppSettings()
+  })
   const runner = new InstanceRunner(instances, browsers, platforms, events, avatars, logs)
+  const metrics = new BrowserMetricsSampler(browsers)
   const eventLogger = new EventLogger(logs, runtimeConfig, events)
 
   return {
@@ -93,8 +119,10 @@ export function createCore(options: CreateCoreOptions = {}): Core {
     ai,
     runtimeConfig,
     runner,
+    metrics,
     avatars,
     async dispose() {
+      metrics.stop()
       runner.stopAll()
       await login.disposeAll()
       scripts.unbindAll()
@@ -112,7 +140,9 @@ export * from './platforms/registry'
 export * from './browser/manager'
 export * from './instances/manager'
 export * from './automation/registry'
+export * from './automation/service'
 export * from './automation/ai-gate'
+export * from './automation/send-queue'
 export * from './scripts/runtime'
 export * from './login/flow'
 export * from './login/service'
@@ -121,6 +151,7 @@ export * from './logs/event-logger'
 export * from './settings/manager'
 export * from './runtime/config-cache'
 export * from './runtime/instance-runner'
+export * from './runtime/metrics'
 export * from './ai/client'
 export * from './ai/event-message'
 export * from './platforms/douyin/gift-catalog'

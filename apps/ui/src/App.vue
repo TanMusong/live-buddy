@@ -41,17 +41,7 @@ onUnmounted(() => {
     <aside class="sidebar">
       <div class="brand">
         <div class="brand-mark">
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="white"
-            stroke-width="1.8"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <path d="M8 5.5 18 12 8 18.5z" />
-            <path d="M4.5 3.5v17" opacity=".45" />
-          </svg>
+          <img class="brand-icon" src="/icon.svg" alt="LiveBuddy" />
         </div>
         <div class="brand-name">Live<span>Buddy</span></div>
       </div>
@@ -67,6 +57,14 @@ onUnmounted(() => {
 
       <div class="nav-label nav-label-gap">系统</div>
       <nav class="nav">
+        <router-link to="/status" class="nav-item" :class="{ active: route.path === '/status' }">
+          <i class="fa-solid fa-chart-line"></i>
+          状态
+        </router-link>
+        <router-link to="/logs" class="nav-item" :class="{ active: route.path === '/logs' }">
+          <i class="fa-solid fa-file-lines"></i>
+          日志
+        </router-link>
         <router-link
           to="/settings"
           class="nav-item"
@@ -129,13 +127,15 @@ onUnmounted(() => {
   border-radius: 11px;
   display: grid;
   place-items: center;
-  background: linear-gradient(145deg, #9789ff, #6556d9);
   box-shadow: 0 5px 20px rgba(112, 94, 220, 0.25);
 }
 
-.brand-mark svg {
-  width: 19px;
-  height: 19px;
+/* 图标自带背景且为矩形画布：不设背景色，圆角切在图标上 */
+.brand-mark .brand-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  display: block;
 }
 
 .brand-name {

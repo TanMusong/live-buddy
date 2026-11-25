@@ -4,23 +4,45 @@ import { onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   PROMPT_CATEGORY_LABELS,
+  PROMPT_PLACEHOLDERS,
   createDefaultAppSettings,
-  isBuiltinPromptTemplate,
   type AppSettings,
+  type DefaultTemplateCategory,
   type PromptCategory
 } from '@livebuddy/shared'
 import { api } from '@/api/client'
+import TemplateListEditor from '@/components/config/TemplateListEditor.vue'
 
-type SectionId = 'ai' | PromptCategory | 'about'
+type SectionId =
+  | 'ai'
+  | PromptCategory
+  | 'tplWelcome'
+  | 'tplLike'
+  | 'tplGiftThanks'
+  | 'tplFollowThanks'
+  | 'tplShareThanks'
+  | 'about'
 
 const settings = ref<AppSettings | null>(null)
 const baseline = ref('')
 const active = ref<SectionId>('ai')
 const saving = ref(false)
-/** 标记待删除的模板 id（画删除线，保存时才真正删除） */
-const pendingDeleteIds = ref<Set<string>>(new Set())
+/** AI 测试：配置缺失字段（点击测试时标红对应输入框） */
+const aiErrors = ref<Set<string>>(new Set())
+const aiTesting = ref(false)
+/** 一次成功请求的生成耗时（秒；表现实际应用中回复消息的生成时间，成功后显示在按钮左侧） */
+const aiElapsedSec = ref<number | null>(null)
 
-/* 提示词分类挂在「人工智能」下，随 AI 开关实时显隐（读表单状态，不看已保存值） */
+/** 消息模板分节 → defaultTemplates 分类键 */
+const TEMPLATE_SECTION_KEYS = {
+  tplWelcome: 'welcome',
+  tplLike: 'like',
+  tplGiftThanks: 'giftThanks',
+  tplFollowThanks: 'followThanks',
+  tplShareThanks: 'shareThanks'
+} as const satisfies Record<string, DefaultTemplateCategory>
+
+/* 提示词分类挂在「AI」下，随 AI 开关实时显隐（读表单状态，不看已保存值） */
 const sections = computed<
   { group: string; items: { id: SectionId; label: string; icon: string }[] }[]
 >(() => {
@@ -32,17 +54,55 @@ const sections = computed<
       { id: 'welcome', label: PROMPT_CATEGORY_LABELS.welcome, icon: 'fa-solid fa-face-smile' },
       { id: 'like', label: PROMPT_CATEGORY_LABELS.like, icon: 'fa-solid fa-heart' },
       { id: 'giftThanks', label: PROMPT_CATEGORY_LABELS.giftThanks, icon: 'fa-solid fa-gift' },
+      {
+        id: 'followThanks',
+        label: PROMPT_CATEGORY_LABELS.followThanks,
+        icon: 'fa-solid fa-user-plus'
+      },
+      {
+        id: 'shareThanks',
+        label: PROMPT_CATEGORY_LABELS.shareThanks,
+        icon: 'fa-solid fa-share-nodes'
+      },
       { id: 'reply', label: PROMPT_CATEGORY_LABELS.reply, icon: 'fa-solid fa-comment-dots' }
     )
   }
   return [
-    { group: '人工智能', items: aiItems },
+    { group: 'AI', items: aiItems },
+    {
+      group: '消息',
+      items: [
+        { id: 'tplWelcome', label: '默认欢迎消息模板', icon: 'fa-solid fa-face-smile' },
+        { id: 'tplLike', label: '默认感谢点赞消息模板', icon: 'fa-solid fa-heart' },
+        { id: 'tplGiftThanks', label: '默认感谢礼物消息模板', icon: 'fa-solid fa-gift' },
+        { id: 'tplFollowThanks', label: '默认感谢关注消息模板', icon: 'fa-solid fa-user-plus' },
+        { id: 'tplShareThanks', label: '默认感谢分享消息模板', icon: 'fa-solid fa-share-nodes' }
+      ]
+    },
     { group: '其他', items: [{ id: 'about', label: '关于', icon: 'fa-solid fa-circle-info' }] }
   ]
 })
 
-const promptCategories: SectionId[] = ['welcome', 'like', 'giftThanks', 'reply']
+const promptCategories: SectionId[] = [
+  'welcome',
+  'like',
+  'giftThanks',
+  'followThanks',
+  'shareThanks',
+  'reply'
+]
 const isPromptSection = computed(() => promptCategories.includes(active.value))
+/** 当前提示词分节的用户提示词描述（列出该类全部可用占位符） */
+const userPromptDesc = computed(() => {
+  const placeholders = PROMPT_PLACEHOLDERS[active.value as PromptCategory]?.join(' ') ?? ''
+  return `用户提示词：事件与数据描述；${placeholders} 占位符填充，[方括号]内为可选段（占位符无值时整段省略）`
+})
+/** 当前消息模板分节对应的 defaultTemplates 键（非模板分节为 null） */
+const tplKey = computed(() =>
+  active.value in TEMPLATE_SECTION_KEYS
+    ? TEMPLATE_SECTION_KEYS[active.value as keyof typeof TEMPLATE_SECTION_KEYS]
+    : null
+)
 
 /* AI 关闭时提示词入口隐藏（如「恢复默认设置」路径），停在提示词分页则切回 AI 配置 */
 watch(
@@ -54,9 +114,6 @@ watch(
   }
 )
 const dirty = computed(() => {
-  if (pendingDeleteIds.value.size > 0) {
-    return true
-  }
   return settings.value ? JSON.stringify(settings.value) !== baseline.value : false
 })
 
@@ -68,32 +125,17 @@ async function load(): Promise<void> {
   try {
     settings.value = await api.getSettings()
     baseline.value = JSON.stringify(settings.value)
-    pendingDeleteIds.value = new Set()
   } catch (e) {
     ElMessage.error(e instanceof Error ? e.message : String(e))
   }
 }
 
 /**
- * 保存流程（弹窗顺序规范）：
- * 1. 先处理提示词删除弹窗（无待删或确认删除后继续，取消则中止保存）；
- * 2. 再处理 AI 开→关 提示（确认后继续，取消则中止）；
- * 3. 提交保存（待删模板在此刻才真正移除，实例引用由服务端切回默认）。
+ * 保存流程：AI 开→关 提示（确认后继续，取消则中止）→ 提交保存。
  */
 async function save(): Promise<boolean> {
   if (!settings.value) {
     return false
-  }
-  if (pendingDeleteIds.value.size > 0) {
-    try {
-      await ElMessageBox.confirm(
-        '如果当前模板正在使用，相关实例将自动切换为默认模板。确认删除？',
-        '删除模板',
-        { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' }
-      )
-    } catch {
-      return false
-    }
   }
   let baselineAiEnabled = false
   try {
@@ -104,7 +146,7 @@ async function save(): Promise<boolean> {
   if (baselineAiEnabled && !settings.value.ai.enabled) {
     try {
       await ElMessageBox.confirm(
-        '关闭 AI 后，实例中启用 AI 的消息功能（欢迎/点赞/感谢礼物/对话）将暂停发送：配置保持不变，开启 AI 后自动恢复。确认保存？',
+        '关闭 AI 后，实例中启用 AI 的消息功能（欢迎/点赞/感谢礼物/感谢关注/感谢分享/对话）将暂停发送：配置保持不变，开启 AI 后自动恢复。确认保存？',
         '关闭 AI',
         { type: 'warning', confirmButtonText: '保存', cancelButtonText: '取消' }
       )
@@ -114,15 +156,8 @@ async function save(): Promise<boolean> {
   }
   saving.value = true
   try {
-    const payload: AppSettings = JSON.parse(JSON.stringify(settings.value))
-    for (const category of Object.keys(payload.prompts) as PromptCategory[]) {
-      payload.prompts[category] = payload.prompts[category].filter(
-        (t) => !pendingDeleteIds.value.has(t.id)
-      )
-    }
-    settings.value = await api.updateSettings(payload)
+    settings.value = await api.updateSettings(settings.value)
     baseline.value = JSON.stringify(settings.value)
-    pendingDeleteIds.value = new Set()
     ElMessage.success('设置已保存')
     return true
   } catch (e) {
@@ -171,35 +206,39 @@ async function resetDefaults(): Promise<void> {
   ElMessage.success('已恢复默认值，保存后生效')
 }
 
-function addTemplate(): void {
-  if (!settings.value || !isPromptSection.value) {
+/** AI 测试：配置不全时标红缺失字段；完整则发一条小 chat 请求验证 */
+async function testAi(): Promise<void> {
+  if (!settings.value || aiTesting.value) {
     return
   }
-  const category = active.value as PromptCategory
-  settings.value.prompts[category].push({
-    id: crypto.randomUUID(),
-    label: '新模板',
-    prompt: ''
-  })
-}
-
-/** 标记/取消标记待删除（画删除线，保存时才真正删除；删除确认在保存流程中弹出） */
-function toggleDeleteTemplate(index: number): void {
-  if (!settings.value || !isPromptSection.value) {
+  const missing = new Set<string>()
+  if (!settings.value.ai.requestUrl.trim()) missing.add('requestUrl')
+  if (!settings.value.ai.token.trim()) missing.add('token')
+  if (!settings.value.ai.model.trim()) missing.add('model')
+  if (!settings.value.ai.requestType) missing.add('requestType')
+  aiErrors.value = missing
+  if (missing.size > 0) {
+    ElMessage.warning('配置不完整，请补全标红字段')
     return
   }
-  const category = active.value as PromptCategory
-  const template = settings.value.prompts[category][index]
-  if (!template || isBuiltinPromptTemplate(template.id)) {
-    return
+  aiTesting.value = true
+  aiElapsedSec.value = null
+  try {
+    const result = await api.testAi(settings.value)
+    if (result.ok) {
+      aiElapsedSec.value = result.elapsedMs / 1000
+      ElMessage.success(`AI 配置正常（模型回复：${result.reply.slice(0, 20) || '空'}）`)
+    } else if ('missing' in result) {
+      aiErrors.value = new Set(result.missing)
+      ElMessage.warning('配置不完整，请补全标红字段')
+    } else {
+      ElMessage.error(`AI 测试失败：${result.error}`)
+    }
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : String(e))
+  } finally {
+    aiTesting.value = false
   }
-  const next = new Set(pendingDeleteIds.value)
-  if (next.has(template.id)) {
-    next.delete(template.id)
-  } else {
-    next.add(template.id)
-  }
-  pendingDeleteIds.value = next
 }
 </script>
 
@@ -208,7 +247,7 @@ function toggleDeleteTemplate(index: number): void {
     <div class="page-head">
       <div>
         <h1>设置</h1>
-        <p class="subtitle">管理 LiveBuddy 的 AI 服务与提示词模板。</p>
+        <p class="subtitle">管理 LiveBuddy 的 AI 服务及实例默认配置。</p>
       </div>
       <div class="head-actions">
         <button class="lb-btn" @click="resetDefaults">恢复默认设置</button>
@@ -261,6 +300,7 @@ function toggleDeleteTemplate(index: number): void {
                     <input
                       v-model="settings.ai.requestUrl"
                       class="field"
+                      :class="{ 'field-error': aiErrors.has('requestUrl') }"
                       placeholder="https://api.example.com/v1/chat/completions"
                     />
                   </div>
@@ -271,7 +311,10 @@ function toggleDeleteTemplate(index: number): void {
                     <div class="setting-desc">模型服务使用的接口协议</div>
                   </div>
                   <div class="control">
-                    <el-select v-model="settings.ai.requestType">
+                    <el-select
+                      v-model="settings.ai.requestType"
+                      :class="{ 'is-error': aiErrors.has('requestType') }"
+                    >
                       <el-option value="openai" label="OpenAI" />
                       <el-option value="anthropic" label="Anthropic" />
                     </el-select>
@@ -280,12 +323,13 @@ function toggleDeleteTemplate(index: number): void {
                 <div class="setting-row">
                   <div class="setting-copy">
                     <div class="setting-title">API Key</div>
-                    <div class="setting-desc">访问密钥（保密信息，仅保存在本地）</div>
+                    <div class="setting-desc">访问密钥</div>
                   </div>
                   <div class="control">
                     <input
                       v-model="settings.ai.token"
                       class="field"
+                      :class="{ 'field-error': aiErrors.has('token') }"
                       type="password"
                       placeholder="访问令牌"
                     />
@@ -293,25 +337,30 @@ function toggleDeleteTemplate(index: number): void {
                 </div>
                 <div class="setting-row">
                   <div class="setting-copy">
-                    <div class="setting-title">最大历史消息数</div>
-                    <div class="setting-desc">保留的最大历史消息条数，更旧的会被丢弃</div>
+                    <div class="setting-title">模型</div>
+                    <div class="setting-desc">模型名称</div>
                   </div>
                   <div class="control">
                     <input
-                      v-model.number="settings.ai.maxHistoryMessages"
-                      class="field short"
-                      type="number"
+                      v-model="settings.ai.model"
+                      class="field"
+                      :class="{ 'field-error': aiErrors.has('model') }"
+                      placeholder="模型名称"
                     />
-                    <span class="unit">条</span>
                   </div>
                 </div>
                 <div class="setting-row">
                   <div class="setting-copy">
-                    <div class="setting-title">模型</div>
-                    <div class="setting-desc">模型名称，例如 gpt-4o-mini</div>
+                    <div class="setting-title">AI 测试</div>
+                    <div class="setting-desc">发送测试请求，该请求会消耗小量Token</div>
                   </div>
                   <div class="control">
-                    <input v-model="settings.ai.model" class="field" placeholder="模型名称" />
+                    <span v-if="aiElapsedSec !== null" class="unit">
+                      {{ aiElapsedSec.toFixed(2) }} 秒
+                    </span>
+                    <button class="lb-btn" :disabled="aiTesting" @click="testAi">
+                      {{ aiTesting ? '测试中…' : '测试' }}
+                    </button>
                   </div>
                 </div>
               </template>
@@ -321,46 +370,53 @@ function toggleDeleteTemplate(index: number): void {
 
         <template v-else-if="isPromptSection">
           <div class="settings-card">
-            <div class="card-head">
-              <div>
-                <h3>{{ PROMPT_CATEGORY_LABELS[active as PromptCategory] }}</h3>
-                <p>模板只承载语气；等级 / 礼物价值等数据在调用时随消息传入</p>
-              </div>
-              <button class="lb-btn" @click="addTemplate">添加模板</button>
-            </div>
             <div class="card-body">
-              <div
-                v-for="(tpl, index) in settings.prompts[active as PromptCategory]"
-                :key="tpl.id"
-                class="setting-row"
-                :class="{ 'template-pending-delete': pendingDeleteIds.has(tpl.id) }"
-              >
+              <div class="setting-row">
                 <div class="setting-copy">
-                  <input v-model="tpl.label" class="field medium" placeholder="模板名称" />
+                  <div class="setting-title">systemPrompt</div>
+                  <div class="setting-desc">系统提示词：角色定位与输出规则</div>
+                </div>
+                <div class="control wide">
                   <textarea
-                    v-model="tpl.prompt"
+                    v-model="settings.prompts[active as PromptCategory].systemPrompt"
                     class="field"
-                    rows="3"
-                    placeholder="提示词内容"
-                    style="margin-top: 8px"
+                    rows="8"
+                    placeholder="系统提示词"
                   ></textarea>
                 </div>
-                <div class="control">
-                  <button
-                    v-if="!isBuiltinPromptTemplate(tpl.id)"
-                    class="lb-btn"
-                    @click="toggleDeleteTemplate(index)"
-                  >
-                    {{ pendingDeleteIds.has(tpl.id) ? '恢复' : '删除' }}
-                  </button>
+              </div>
+              <div class="setting-row">
+                <div class="setting-copy">
+                  <div class="setting-title">userPrompt</div>
+                  <div class="setting-desc">{{ userPromptDesc }}</div>
+                </div>
+                <div class="control wide">
+                  <textarea
+                    v-model="settings.prompts[active as PromptCategory].userPrompt"
+                    class="field"
+                    rows="6"
+                    placeholder="用户提示词"
+                  ></textarea>
                 </div>
               </div>
-              <div
-                v-if="settings.prompts[active as PromptCategory].length === 0"
-                class="setting-row"
-              >
+            </div>
+          </div>
+        </template>
+
+        <template v-else-if="tplKey">
+          <div class="settings-card">
+            <div class="card-body">
+              <div class="setting-row">
                 <div class="setting-copy">
-                  <div class="setting-desc">暂无模板，点击右上角「添加模板」创建</div>
+                  <div class="setting-title">消息模板</div>
+                  <div class="setting-desc">
+                    可配多条；可用占位符：{{
+                      PROMPT_PLACEHOLDERS[tplKey as PromptCategory].join(' ')
+                    }}
+                  </div>
+                </div>
+                <div class="control wide">
+                  <TemplateListEditor v-model="settings.defaultTemplates[tplKey]" />
                 </div>
               </div>
             </div>
@@ -369,12 +425,6 @@ function toggleDeleteTemplate(index: number): void {
 
         <template v-else-if="active === 'about'">
           <div class="settings-card">
-            <div class="card-head">
-              <div>
-                <h3>LiveBuddy 播伴</h3>
-                <p>多平台直播间自动化助手</p>
-              </div>
-            </div>
             <div class="card-body">
               <div class="setting-row">
                 <div class="setting-copy">
@@ -387,7 +437,7 @@ function toggleDeleteTemplate(index: number): void {
                 <div class="setting-copy">
                   <div class="setting-title">简介</div>
                   <div class="setting-desc">
-                    通过无头浏览器持续监测直播间，提供欢迎、感谢礼物、轮播消息与 AI 自动回复等能力。
+                    通过环境持续监测直播间，提供欢迎、感谢礼物、轮播消息与 AI 自动回复等能力。
                     支持桌面端（Electron）与 Docker 端部署，多直播间独立监控、独立登录会话。
                   </div>
                 </div>

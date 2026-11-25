@@ -1,17 +1,19 @@
 <script setup lang="ts">
-import type { MessageGroupConfig, PromptTemplate } from '@livebuddy/shared'
+import type { MessageGroupConfig } from '@livebuddy/shared'
 import TemplateListEditor from './TemplateListEditor.vue'
 
 interface GroupLike extends MessageGroupConfig {
   minLevel?: number
+  /** 粉丝忽略等级门槛（欢迎消息：粉丝等级 ≥ 1 时不判断等级门槛） */
+  fansIgnoreLevelThreshold?: boolean
 }
 
 defineProps<{
   aiConfigured: boolean
   /** 欢迎消息带等级门槛 */
   showLevel?: boolean
-  /** 可选的提示词模板（来自程序设置） */
-  promptTemplates: PromptTemplate[]
+  /** 该类用户提示词全部可用占位符（已格式化，如 "{user} {level}"） */
+  promptPlaceholders: string
 }>()
 
 const group = defineModel<GroupLike>('group', { required: true })
@@ -35,9 +37,10 @@ const group = defineModel<GroupLike>('group', { required: true })
         <div class="setting-title">等级门槛</div>
         <div class="setting-desc">只欢迎达到该等级及以上的用户</div>
       </div>
-      <div class="control">
+      <div class="control auto">
         <input v-model.number="group.minLevel" class="field short" type="number" :min="0" />
         <span class="unit">级</span>
+        <el-checkbox v-model="group.fansIgnoreLevelThreshold">粉丝忽略等级门槛</el-checkbox>
       </div>
     </div>
 
@@ -63,7 +66,7 @@ const group = defineModel<GroupLike>('group', { required: true })
       <div class="setting-row">
         <div class="setting-copy">
           <div class="setting-title">消息模板</div>
-          <div class="setting-desc">按选取方式轮换发送，可用 {'{'}user{'}'} 指代用户昵称</div>
+          <div class="setting-desc">按选取方式轮换发送；可用占位符：{{ promptPlaceholders }}</div>
         </div>
         <div class="control wide">
           <TemplateListEditor v-model="group.templates" />
@@ -86,18 +89,35 @@ const group = defineModel<GroupLike>('group', { required: true })
     <template v-else>
       <div class="setting-row">
         <div class="setting-copy">
-          <div class="setting-title">提示词模板</div>
-          <div class="setting-desc">在「设置」中维护，此处仅选择</div>
+          <div class="setting-title">systemPrompt</div>
+          <div class="setting-desc">
+            系统提示词：角色定位与输出规则（新建实例时拷贝自设置，此处修改不回写）
+          </div>
         </div>
-        <div class="control">
-          <el-select v-model="group.promptTemplateId" placeholder="选择提示词模板">
-            <el-option
-              v-for="tpl in promptTemplates"
-              :key="tpl.id"
-              :value="tpl.id"
-              :label="tpl.label"
-            />
-          </el-select>
+        <div class="control wide">
+          <textarea
+            v-model="group.systemPrompt"
+            class="field"
+            rows="4"
+            placeholder="系统提示词"
+          ></textarea>
+        </div>
+      </div>
+      <div class="setting-row">
+        <div class="setting-copy">
+          <div class="setting-title">userPrompt</div>
+          <div class="setting-desc">
+            用户提示词：事件与数据描述；{{ promptPlaceholders }}
+            占位符填充，[方括号]内为可选段（新建实例时拷贝自设置，此处修改不回写）
+          </div>
+        </div>
+        <div class="control wide">
+          <textarea
+            v-model="group.userPrompt"
+            class="field"
+            rows="4"
+            placeholder="用户提示词"
+          ></textarea>
         </div>
       </div>
     </template>
