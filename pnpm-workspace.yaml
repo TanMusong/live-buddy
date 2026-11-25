@@ -8,3 +8,5 @@ allowBuilds:
   electron: true
   esbuild: true
   playwright: true
+  # electron-builder 传递依赖，仅 Squirrel/NSIS 安装包目标用到，ZIP 目标不依赖；显式拒绝其脚本
+  electron-winstaller: false

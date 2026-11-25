@@ -8,7 +8,9 @@
   "scripts": {
     "build": "tsc -b",
     "clean": "tsc -b --clean",
-    "start": "electron ."
+    "start": "electron .",
+    "copy:ui": "node scripts/copy-ui.mjs",
+    "package:win": "pnpm run copy:ui && electron-builder --win zip --publish never"
   },
   "dependencies": {
     "@livebuddy/core": "workspace:*",
@@ -16,6 +18,7 @@
     "@livebuddy/shared": "workspace:*"
   },
   "devDependencies": {
-    "electron": "45.3.2"
+    "electron": "45.3.2",
+    "electron-builder": "^26.18.0"
   }
 }

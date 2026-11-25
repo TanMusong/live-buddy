@@ -1,18 +1,23 @@
-# Electron 打包配置（方案已确认，流程未实现）
-# 目标：Windows ZIP 绿色免安装发布，不要求用户预装 Node.js；暂不实现自动更新。
+# Electron 打包配置（D9）：Windows ZIP 绿色免安装发布，不要求用户预装 Node.js；暂不实现自动更新。
 # Chromium 运行时按 D7 策略在桌面端首次运行时下载，不随包分发。
-# 发布流程尚未实现，配置作为后续实现的起点。
+# 打包入口：pnpm --filter @livebuddy/desktop package:win（先拷贝 apps/ui/dist → ui/dist）。
 appId: com.livebuddy.desktop
 productName: LiveBuddy
 directories:
   output: release
+# better-sqlite3 为 N-API 预编译产物，Node 与 Electron 通用，无需按 ABI 重编译（D1）
+npmRebuild: false
 files:
   - dist/**
   - assets/**
+  - ui/dist/**
   - package.json
-# Chromium 运行时（Playwright 浏览器）与后端数据目录的独立管理将在发布阶段确定，
-# 参见 docs/decisions.md 中的开放问题。
+# 原生模块与静态界面不进 asar（原生 .node 必须落盘；界面经 staticDir 读取）
+asarUnpack:
+  - '**/node_modules/better-sqlite3/**'
+  - ui/**
 win:
+  icon: assets/icon.ico
   target:
     - target: zip
       arch:
