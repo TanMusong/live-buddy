@@ -1,0 +1,103 @@
+# Windows 免安装（ZIP）发布工作流
+# 触发：推送 vX.Y.Z 格式的 tag；产物为绿色免安装压缩包（D9）。
+# 行为：构建并打包 Windows ZIP，创建 GitHub Release，Release 说明中包含本次构建的变更记录
+# （自上一个 tag 以来的提交清单，首个 tag 则为全部提交）。
+name: Release Windows
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          # 变更记录需要完整历史与全部 tag
+          fetch-depth: 0
+
+      - name: 校验 tag 版本格式（vX.Y.Z）
+        shell: bash
+        run: |
+          if [[ ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "tag 必须为 vX.Y.Z 格式（例如 v0.2.0），当前为：$GITHUB_REF_NAME"
+            exit 1
+          fi
+
+      - name: 安装 pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: 安装 Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: 安装依赖
+        run: pnpm install --frozen-lockfile
+
+      - name: 门禁（类型检查 / Lint / 格式检查）
+        run: pnpm typecheck && pnpm lint && pnpm format:check
+
+      - name: 构建
+        run: pnpm build
+
+      - name: 打包 Windows 免安装 ZIP
+        shell: bash
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          pnpm --filter @livebuddy/desktop run copy:ui
+          pnpm --filter @livebuddy/desktop exec electron-builder --win zip --publish never -c.extraMetadata.version="$VERSION"
+
+      - name: 生成变更记录
+        shell: bash
+        run: |
+          TAG="$GITHUB_REF_NAME"
+          PREV_TAG=$(git describe --tags --abbrev=0 "$TAG^" 2>/dev/null || true)
+          {
+            echo "## 变更记录"
+            echo
+            if [ -n "$PREV_TAG" ]; then
+              echo "自 $PREV_TAG 以来的提交："
+              echo
+              git log --pretty=format:'- %s (%h)' "$PREV_TAG..$TAG"
+              echo
+              echo
+              echo "完整对比：$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/$PREV_TAG...$TAG"
+            else
+              echo "首个发布版本的提交："
+              echo
+              git log --pretty=format:'- %s (%h)' "$TAG"
+            fi
+          } > changelog.md
+          cat changelog.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 创建 GitHub Release 并上传压缩包
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="$GITHUB_REF_NAME"
+          VERSION="${TAG#v}"
+          ZIP="apps/desktop/release/LiveBuddy-win-$VERSION.zip"
+          if [ ! -f "$ZIP" ]; then
+            echo "未找到打包产物：$ZIP"
+            exit 1
+          fi
+          # 同名 tag 重跑时更新已有 Release 的说明与附件，而不是报错
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ZIP" --clobber
+            gh release edit "$TAG" --notes-file changelog.md
+          else
+            gh release create "$TAG" "$ZIP" --title "$TAG" --notes-file changelog.md
+          fi
