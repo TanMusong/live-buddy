@@ -8,7 +8,7 @@
 erDiagram
   MONITOR_INSTANCE ||--o{ INSTANCE_LOG : "产生"
   MONITOR_INSTANCE }o--|| PLATFORM_SCRIPT_PACK : "装配脚本包"
-  MONITOR_INSTANCE ||--|| BROWSER_PROFILE : "独占"
+  MONITOR_INSTANCE ||--o| BROWSER_CONTEXT : "按需持有（storageState 持久化）"
   MONITOR_INSTANCE ||--o{ LIVE_EVENT : "产生"
   LIVE_EVENT ||--o{ AUTOMATION_HANDLER : "被…消费"
   PLATFORM_SCRIPT_PACK ||--|| LOGIN_SCRIPT : "login"
@@ -22,59 +22,72 @@ erDiagram
 
 最小运行单元：**一个平台账号 + 一个直播间 + 一个独立 BrowserContext（登录态独立）**。
 
-| 字段                  | 说明                                                 |
-| --------------------- | ---------------------------------------------------- |
-| id                    | UUID                                                 |
-| name                  | 展示名                                               |
-| platform              | 平台脚本包 id（`platforms/` 下目录名）               |
-| roomUrl               | 直播间地址                                           |
-| refreshIntervalSec    | 直播间自动刷新间隔（秒，默认 30）                    |
-| accountLabel          | 平台账号展示名（可手动填写）                         |
-| loginUsername         | 登录成功后从平台获取的用户名                         |
-| platformConfig        | 平台配置（JSON，结构随平台而异，见「平台配置」一节） |
-| runStatus             | 实例运行状态（见下）                                 |
-| liveStatus            | 直播间开播状态（见下）                               |
-| createdAt / updatedAt | ISO 时间串                                           |
+| 字段                  | 说明                                                      |
+| --------------------- | --------------------------------------------------------- |
+| id                    | UUID                                                      |
+| name                  | 展示名                                                    |
+| platform              | 平台脚本包 id（`platforms/` 下目录名）                    |
+| roomId                | 直播间房间号（入库前归一化，链接按需现拼）                |
+| roomTitle             | 直播间名称（`room/web/enter` 观测，开播时展示）           |
+| refreshIntervalSec    | 直播间自动刷新间隔（秒，默认 30）                         |
+| accountLabel          | 平台账号展示名（可手动填写）                              |
+| loginUsername         | 登录成功后从平台获取的用户名                              |
+| platformConfig        | 平台配置（JSON，结构随平台而异，见「平台配置」一节）      |
+| runStatus             | 实例运行状态（见下）                                      |
+| liveStatus            | 直播间开播状态（见下）                                    |
+| pausedBy              | 暂停来源：`host`=主播指令（`/stop`）暂停；`null`=用户暂停 |
+| createdAt / updatedAt | ISO 时间串                                                |
 
 ### 运行状态 vs 开播状态（必须分开）
 
-界面展示为**组合状态**（用户规范）：未登录 / 暂停 / 运行且直播中 / 运行且未开播 / 登录失效 / 错误——存储与事件层面两者仍分开管理。
+界面展示为**组合状态**（用户规范）：未登录 / 暂停 / 主播暂停 / 正在执行 / 待机 / 登录失效 / 错误——存储与事件层面两者仍分开管理。
 
 ```mermaid
 stateDiagram-v2
-  [*] --> created: 创建（平台/房间/刷新间隔）
-  created --> logging_in: 启动登录（展示二维码）
-  logging_in --> running: 扫码成功（记录用户名）
-  logging_in --> created: 扫码失败（提示前端）
-  running --> paused: 暂停
-  paused --> running: 恢复
-  running --> login_expired: 刷新时检测到登录失效
-  paused --> login_expired: 刷新时检测到登录失效
-  login_expired --> logging_in: 重新登录
+  [*] --> initializing: 创建实例
+  initializing --> created: 初始化完成
+  initializing --> error: 初始化失败
+  initializing --> stopped: 停止
+  created --> logging_in: 启动登录
+  created --> error: 出错
+  created --> stopped: 停止
+  logging_in --> running: 扫码成功
+  logging_in --> created: 扫码失败 / 取消登录 / 注销登录
+  logging_in --> stopped: 停止
+  running --> paused: 暂停（用户或主播 /stop）
+  running --> login_expired: 刷新检测到登录失效
+  running --> created: 注销登录
   running --> error: 出错
+  running --> stopped: 停止
+  paused --> running: 恢复
+  paused --> login_expired: 刷新检测到登录失效
+  paused --> created: 注销登录
   paused --> error: 出错
+  paused --> stopped: 停止
+  login_expired --> logging_in: 重新登录
+  login_expired --> stopped: 停止
   error --> logging_in: 重新登录
   error --> running: 重试
-  created --> stopped: 停止
-  logging_in --> stopped: 停止
-  running --> stopped: 停止
-  paused --> stopped: 停止
-  login_expired --> stopped: 停止
+  error --> created: 注销登录
   error --> stopped: 停止
-  stopped --> [*]
+  stopped --> running: 恢复
+  stopped --> login_expired: 检测到登录失效
+  stopped --> error: 出错
+  stopped --> created: 注销登录
 ```
 
-- **runStatus（实例生命周期）**：`created（未登录）/ logging_in（登录中）/ running / paused / login_expired（登录失效）/ error / stopped`，合法迁移见 `packages/core/src/instances/manager.ts`。
+- **runStatus（实例生命周期）**：`initializing / created / logging_in / running / paused / login_expired / error / stopped`，合法迁移见 `packages/core/src/instances/manager.ts`。
 - **liveStatus（直播间客观状态）**：`unknown / live / offline`，由平台 hook 脚本检测写入，**不参与**运行状态机。
-- **暂停语义**（由运行时编排执行）：暂停整个实例——释放页面会话并停止定时刷新，不按开播状态区分。
-- **登录失效**：自动刷新时由 hook 脚本依据 HTML 判断，实例转 `login_expired` 并暂停自动刷新，需重新登录。
+- **暂停语义**（由 `InstanceRunner` 执行）：暂停整个实例——停止定时刷新并释放 `BrowserContext`（登录态落盘），不按开播状态区分；无活跃 Context 时关闭 Chromium。
+- **登录失效**：自动刷新时由 hook 脚本依据 request 数据（`isLoginExpired`，user-info 响应）判断，实例转 `login_expired` 并停止刷新与释放会话，需重新登录。
 
 ### 登录流程（跨平台编排）
 
-1. 实例启动登录：服务打开无头浏览器进入平台登录主页（`login.loginUrl`）。
+1. 实例启动登录：按需创建 `BrowserContext` 进入平台登录主页（`login.loginUrl`）。
 2. 登录脚本 `captureQrCode` 捕获网页登录二维码，编排层发 `login.qr_ready` 事件，前端展示。
 3. 编排层按周期轮询二维码：网页二维码自动刷新时（fingerprint 变化）发 `login.qr_refreshed`，同步前端更新展示。
 4. 用户扫码后，`waitScanResult` 判定结果：
+   - 已扫码待确认：发 `login.scanned`；
    - 成功（自动跳转）：取登录用户名写入实例（`loginUsername`），发 `login.succeeded`，实例进入 `running`；
    - 失败（页面提示）：发 `login.failed`（含原因），向前端提示，实例退回 `created` 可重试。
 
@@ -84,13 +97,13 @@ stateDiagram-v2
 
 每个平台一个独立目录（`packages/core/src/platforms/<id>/`），包含三份脚本：
 
-| 脚本       | 职责                                                   |
-| ---------- | ------------------------------------------------------ |
-| `login.ts` | 登录主页、二维码捕获、扫码结果判定、登录失效识别       |
-| `hook.ts`  | 打开直播间、依据 HTML 判定开播、监听消息并产出统一事件 |
-| `reply.ts` | 在直播间发送弹幕/回复                                  |
+| 脚本       | 职责                                             |
+| ---------- | ------------------------------------------------ |
+| `login.ts` | 登录主页、二维码捕获、扫码结果判定、登录失效识别 |
+| `hook.ts`  | 打开直播间、判定开播状态、监听消息并产出统一事件 |
+| `reply.ts` | 在直播间发送弹幕/回复                            |
 
-模板目录 `platforms/template/` 是新平台的样板；`platforms/douyin/` 已实现 login（扫码登录），hook/reply 仍为桩（**直播间网页处理逻辑尚未实现**）。
+模板目录 `platforms/template/` 是新平台的样板；`platforms/douyin/` 已实现 `login`、`hook`、`reply` 三份脚本。
 
 ### 统一事件（LiveEvent）
 
@@ -98,27 +111,39 @@ stateDiagram-v2
 { kind, instanceId, timestamp, payload }
 ```
 
-| kind                    | payload                              | 来源                               |
-| ----------------------- | ------------------------------------ | ---------------------------------- |
-| instance.status_changed | runStatus                            | 实例管理器                         |
-| live.status_changed     | liveStatus                           | hook 脚本检测                      |
-| login.qr_ready          | image                                | 登录编排                           |
-| login.qr_refreshed      | image                                | 登录编排（二维码自动刷新）         |
-| login.succeeded         | username                             | 登录编排                           |
-| login.failed            | reason                               | 登录编排                           |
-| login.expired           | —                                    | 刷新检测到登录失效                 |
-| chat.message            | user, content, level                 | hook 解析聊天行（已实现）          |
-| viewer.joined           | user, level                          | hook 解析进场（普通/高等级合并）   |
-| like.received           | user, count                          | hook 解析点赞（已实现）            |
-| gift.received           | user, giftName, count, value, giftId | hook 解析礼物 + 图鉴富化（已实现） |
-| automation.executed     | handler, action                      | 自动化处理器（未实现）             |
-| error                   | message                              | 任意模块                           |
+| kind                    | payload                                                                                                     | 来源                             |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| instance.status_changed | `runStatus`                                                                                                 | 实例管理器                       |
+| instance.config_changed | `{}`                                                                                                        | 实例配置保存                     |
+| settings.changed        | `{}`                                                                                                        | 程序设置保存                     |
+| live.status_changed     | `liveStatus`                                                                                                | hook 脚本检测                    |
+| login.qr_ready          | `image`                                                                                                     | 登录编排                         |
+| login.qr_refreshed      | `image`                                                                                                     | 登录编排（二维码自动刷新）       |
+| login.scanned           | `{}`                                                                                                        | 登录编排（已扫码待确认）         |
+| login.succeeded         | `username`                                                                                                  | 登录编排                         |
+| login.failed            | `reason`                                                                                                    | 登录编排                         |
+| login.expired           | `{}`                                                                                                        | 刷新检测到登录失效               |
+| chat.message            | `user, userId?, anonymized?, content, level?, levelRange?, fansLevel?, sentAt?, mentionsSelf?, fromAnchor?` | hook 解析聊天消息                |
+| viewer.joined           | `user, userId?, anonymized?, level?, levelRange?, fansLevel?, sentAt?`                                      | hook 解析进场（普通/高等级合并） |
+| like.received           | `user, userId?, anonymized?, count?, level?, levelRange?, fansLevel?, sentAt?`                              | hook 解析点赞                    |
+| follow.received         | `user, userId?, anonymized?, level?, levelRange?, fansLevel?, sentAt?`                                      | hook 解析关注                    |
+| share.received          | `user, userId?, anonymized?, level?, levelRange?, fansLevel?, sentAt?`                                      | hook 解析分享                    |
+| gift.received           | `user, userId?, anonymized?, giftName, count, value?, giftId?, level?, levelRange?, fansLevel?, sentAt?`    | hook 解析礼物 + 图鉴富化         |
+| automation.executed     | `handler, action`                                                                                           | 自动化处理器                     |
+| error                   | `message`                                                                                                   | 任意模块                         |
 
-事件经 WebSocket 推送给前端（登录二维码展示依赖此通道）。
+事件经 WebSocket 推送给前端（登录二维码、状态变更、环境下载进度等依赖此通道）。
 
 ### 自动化处理器（AutomationHandler）
 
-契约：`name` + `interestedKinds` + `handle(event)`。规划中的处理器（均未实现）：欢迎观众、感谢礼物、轮播消息、AI 自动回复。回复动作通过平台 `reply` 脚本的 `sendChat` 执行；AI 形态与轮播调度设计待用户安排。
+契约：`name` + `interestedKinds` + `handle(event)`。已实现的处理器（`packages/core/src/automation/handlers.ts`）：
+
+- **消息组处理器**：欢迎（`welcome`，含等级门槛与粉丝忽略等级门槛）、点赞（`like`）、感谢礼物（`giftThanks`）、感谢关注（`followThanks`）、感谢分享（`shareThanks`）——共用开关、同用户冷却、模板/AI 生成与发送队列流程。
+- **轮播消息（`rotation`）**：按时间间隔或用户消息数触发，顺序/随机轮播。
+- **对话（`dialogue`）**：消息 `@` 本机登录用户时触发 AI 回复（按实例 `maxHistoryMessages` 裁剪上下文）。
+- **主播指令（`hostControl`）**：主播发送 `/stop` 时暂停实例并记录 `pausedBy: 'host'`。
+
+所有发送动作经 `SendQueue` 串行节流（500ms，容量 `maxQueuedMessages` 1–10，超出丢最旧）后调用平台 `reply.sendChat`；配置变更经 `RuntimeConfigCache` 即时生效。
 
 ### 实例脚本运行环境（InstanceScriptRuntime）
 
@@ -126,32 +151,37 @@ stateDiagram-v2
 
 ### 平台配置（platformConfig）
 
-结构随平台而异，由对应平台的 Zod schema 约束（`packages/shared/src/automation/`）。抖音配置（D12）：
+结构随平台而异，由对应平台的 Zod schema 约束（`packages/shared/src/automation/`）。抖音配置（D12/D19/D21/D22/D23/D25）：
 
-| 模块         | 字段                                                                                  |
-| ------------ | ------------------------------------------------------------------------------------- |
-| 欢迎消息     | 开关；冷却时间、等级门槛、AI 开关、消息模板数组+选取方式（随机/顺序）、提示词模板选择 |
-| 点赞消息     | 开关；冷却时间、AI 开关、消息模板数组+选取方式、提示词模板选择                        |
-| 感谢礼物消息 | 同点赞消息                                                                            |
-| 轮播消息     | 开关；间隔条件（时间/消息数，至少一项）+ 对应数值、消息模板数组+选取方式              |
-| 对话         | 开关；触发方式（AI / Webhook）；AI 触发时选择回复提示词模板                           |
+| 模块         | 字段                                                                                                              |
+| ------------ | ----------------------------------------------------------------------------------------------------------------- |
+| 全局队列     | `maxQueuedMessages`（1–10，默认 3）                                                                               |
+| 欢迎消息     | 开关；冷却时间、等级门槛、`fansIgnoreLevelThreshold`、AI 开关、消息模板数组+选取方式、`systemPrompt`/`userPrompt` |
+| 点赞消息     | 开关；冷却时间、AI 开关、消息模板数组+选取方式、`systemPrompt`/`userPrompt`                                       |
+| 感谢礼物消息 | 同点赞消息                                                                                                        |
+| 感谢关注消息 | 同点赞消息                                                                                                        |
+| 感谢分享消息 | 同点赞消息                                                                                                        |
+| 轮播消息     | 开关；间隔条件（时间/消息数，至少一项）+ 对应数值、消息模板数组+选取方式                                          |
+| 对话         | 开关；触发方式（AI / Webhook）；AI 触发时持有 `systemPrompt`/`userPrompt` 与 `maxHistoryMessages`                 |
 
-消息组内 AI 关闭时用模板数组（支持 `{user}` 占位符），AI 开启时**只允许选择**程序设置中定义的提示词模板（`promptTemplateId`，不提供实例级编辑，D13）；两组字段都保存。AI 开关依赖程序设置中的 AI 配置（未配置时界面禁用）。当前只实现配置的输入/显示/保存，**自动化执行尚未应用配置**。
+消息模板与用户提示词共用同一套 `{key}` 占位符与 `[...]` 可选段（D23）；新建实例时拷贝程序设置中的默认模板与提示词，实例内修改不回写设置（D19/D21）。AI 开关依赖程序设置中的 AI 配置（`isAiConfigured`）。
 
 ### 程序设置（AppSettings）
 
-与平台无关，单行 JSON 存 `app_settings` 表（D13）：
+与平台无关，单行 JSON 存 `app_settings` 表（D13/D19/D25）：
 
 - **AI 配置**：AI 开关、request url、request type（`openai / anthropic / custom`）、token、maxContext、模型。AI 可用条件 = 开关开启且 url/token/model 均非空。
-- **提示词模板库**：四类——欢迎 / 感谢点赞 / 感谢礼物 / 回复，每类多条 `{ id, label, prompt }`；实例按模块选择对应类别的模板，对话（AI 触发）选「回复」类。
+- **提示词模板库**：六类——欢迎 / 感谢点赞 / 感谢礼物 / 感谢关注 / 感谢分享 / 回复，每类含 `{ systemPrompt, userPrompt }`；新建实例时拷贝到实例配置。
+- **默认消息模板**：五类——欢迎 / 感谢点赞 / 感谢礼物 / 感谢关注 / 感谢分享，每类为字符串数组；新建实例时拷贝到实例配置。
 
 ### 实例日志（InstanceLogEntry）
 
-`id / instanceId / level / message / createdAt`，表 `instance_logs` 已建。`LogRecorder` 订阅事件总线，记录生命周期与登录节点事件（创建、状态变更、开播状态变更、扫码/登录成功/失败/失效），供「最近运行日志」面板展示；实例删除时日志随外键级联清理。
+`id / instanceId / level / channel / message / createdAt`，表 `instance_logs`。`LogRecorder` 订阅事件总线记录生命周期与登录节点事件（`channel: 'lifecycle'`，供主页与全局日志展示）；自动化处理器记录启用功能的捕获与发送结果（`channel: 'event'`，供实例详情「事件」标签展示）。实例删除时日志随外键级联清理。
 
 ## 3. 数据表
 
-- `instances`：实例主表（含 `refresh_interval_sec`、`login_username`、`auto_reply_enabled`）。
-- `instance_logs`：实例日志，外键级联删除。
+- `app_settings`：程序设置单行表（`id`、`value` JSON）。
+- `instances`：实例主表（含 `room_id`、`room_title`、`refresh_interval_sec`、`login_username`、`platform_config`、`paused_by`）。
+- `instance_logs`：实例日志（含 `channel`），外键级联删除。
 
-SQLite 单文件（`data/livebuddy.db`，WAL 模式）；实例登录态（storageState）在 `data/logins/<id>.json`（旧版 Profile 目录 `data/profiles/<id>/` 仅迁移来源，迁移后改名 `.migrated`），与数据库分离。
+SQLite 单文件（`data/livebuddy.db`，WAL 模式）；实例登录态（storageState）在 `data/logins/<id>.json`，主播头像缓存在 `data/avatars/`，与数据库分离。

@@ -12,7 +12,7 @@
 
 - **决策**：`.github/workflows/release-windows.yml` 在推送 **`vX.Y.Z` 格式 tag** 时构建 Windows ZIP 绿色免安装包并创建 GitHub Release：附件为 `LiveBuddy-win-<version>.zip`，Release 说明正文输出**本次构建的变更记录**（自上一 tag 以来的提交清单，首个 tag 则为全部提交，并附 compare 链接），同 tag 重跑则覆盖附件与说明。版本号以 **tag 为准**（打包时经 `-c.extraMetadata.version` 写入，产物名随 tag，不依赖 package.json 版本同步）。本地打包入口 `pnpm --filter @livebuddy/desktop package:win`（先 `copy:ui` 拷贝 `apps/ui/dist` → `apps/desktop/ui/dist`，再 electron-builder）。
 - **原因**：发布与 tag 绑定可追溯、可重放；变更记录取自 git 历史，不依赖 PR 工作流（本仓库以直推提交为主）；版本单一来源（tag）避免产物名与 tag 不一致。
-- **影响**：electron-builder 26 进入 `apps/desktop` devDependencies，`npmRebuild: false`（D1 预编译产物无需重编译）；`better-sqlite3` 经 `asarUnpack` 落盘（原生模块），UI 产物与迁移 SQL 随包分发（D6/D9 落地并本地冒烟验证：空目录建库 10 个迁移全应用、令牌门禁 403、界面 200）；`electron-winstaller`（electron-builder 传递依赖，仅 Squirrel/NSIS 目标需要）在 `pnpm-workspace.yaml` `allowBuilds` 中**显式拒绝**（`false`），白名单仍只放行四包；工作流在 CI 上**尚未实跑**（首推 tag 时验证）。
+- **影响**：electron-builder 26 进入 `apps/desktop` devDependencies，`npmRebuild: false`（D1 预编译产物无需重编译）；`better-sqlite3` 经 `asarUnpack` 落盘（原生模块），UI 产物与迁移 SQL 随包分发（D6/D9 落地并本地冒烟验证：空目录建库 10 个迁移全应用、令牌门禁 403、界面 200）；`electron-winstaller`（electron-builder 传递依赖，仅 Squirrel/NSIS 目标需要）在 `pnpm-workspace.yaml` `allowBuilds` 中**显式拒绝**（`false`），白名单仍只放行四包；工作流已在 `v1.0.0` 首次发布中实跑通过并生成 `LiveBuddy-win-1.0.0.zip` 与 GitHub Release。
 
 ## D29. API 端口固定/区间与访问令牌门禁（2026-11，用户确认）
 
@@ -83,7 +83,7 @@
 - **原因**：裁剪是业务策略、随实例而异（每实例对话密度不同）；AI 接口应当是脱离平台的通用组件，策略注入点在实例层。
 - **影响**：`AiSettings` 不再含 `maxHistoryMessages`；`douyinConfig.dialogue` 新增 `maxHistoryMessages`（默认 200）；未来自动化处理器（对话等）在调用 `AiClient.chat` 前必须先按实例配置裁剪历史。
 
-## D17. 单 Chromium + BrowserContext 隔离（2026-11，用户规范；取代 D8 的 Profile 策略与 D16 的浏览器时机）
+## D17. 单 Chromium + BrowserContext 隔离（2026-11，用户规范）
 
 - **决策**：全应用仅运行**一个 Chromium 进程**，实例间以 **BrowserContext** 做数据隔离（cookies/存储互不可见）；登录态经 **storageState**（`data/logins/<instanceId>.json`，cookies+localStorage）落盘，重建 Context 时恢复。旧「一实例一 Chromium Profile」（`data/profiles/<id>/`）废弃：首次按需建 Context 时一次性迁移（临时持久化上下文提取 storageState，成功后旧目录改名 `<id>.migrated`）。
 - **Context 按需生命周期**：仅登录（扫码）与运行（监控直播间）持有 BrowserContext；暂停、停止、错误、未登录、登录失效时**释放**（释放前落盘登录态）；**无任何活跃 Context 时关闭 Chromium**，下次需要再启动。实例创建不再预启动浏览器（`initializing` 仅瞬时过渡）。
@@ -93,7 +93,6 @@
 
 ## D16. 实例运行时编排（2026-11，用户规范）
 
-- **浏览器时机**（~~已被 D17 取代~~）：实例创建即后台启动 headless 浏览器（新增 `initializing` 状态：初始化完成→`created`，失败→`error`）；**不论实例什么状态浏览器持续运行**，只有删除实例才真正关闭浏览器。
 - **登录**：登录时网页访问登录页执行登录；登录成功后网页导航到直播间，**全程最多一个网页**（复用 `pages()[0]`）。
 - **未开播循环**：按实例设置的刷新间隔**重新加载直播间网页**；每次刷新同步直播间名称、登录用户名、主播头像（均为 request 观测），并判定开播状态。
 - **开播**：判定开播即执行实例功能逻辑（消息捕获经事件总线分发给自动化处理器；发送类执行待接入）。
@@ -104,58 +103,49 @@
 
 ## D15. 设置页设计语言与实例管理页面化（2026-11，用户规范）
 
-- 决策：设置界面按设置设计稿重构——左设置导航（分组 + 搜索）+ 主区卡片式 `setting-row`（左文案右控件）+ 吸底保存栏；**不设「设置概览」右栏**；**「关于」并入设置页**（导航移除独立入口）。实际设置项以程序为准（AI 配置 + 四类提示词模板）。
-- **实例配置不用弹窗**：实例配置为同风格页面（`/instances/:id`），左导航分「基础/欢迎消息/点赞消息/感谢礼物消息/轮播消息/对话」，保存走既有配置 API；**创建实例为弹窗**（`CreateInstanceDialog`，首页按钮唤起，2026-11 用户改判，原为 `/instances/new` 页面）；二维码登录保持弹窗形态（扫码展示的交互本质）。
+- 决策：设置界面按设置设计稿重构——左设置导航（分组 + 搜索）+ 主区卡片式 `setting-row`（左文案右控件）+ 吸底保存栏；**不设「设置概览」右栏**；**「关于」并入设置页**（导航移除独立入口）。实际设置项以程序为准（AI 配置 + 六类提示词模板 + 五类默认消息模板）。
+- **实例配置不用弹窗**：实例配置为同风格页面（`/instances/:id`），左导航分「基础/欢迎消息/点赞消息/感谢礼物消息/感谢关注消息/感谢分享消息/轮播消息/对话」，保存走既有配置 API；**创建实例为弹窗**（`CreateInstanceDialog`，首页按钮唤起，2026-11 用户改判，原为 `/instances/new` 页面）；二维码登录保持弹窗形态（扫码展示的交互本质）。
 
 ## D14. 消息捕获、礼物解析与运行时配置同步（2026-11）
 
-- **捕获解析**（douyin hook，双通道）：**主通道为 IM 消息流**（`/webcast/im/fetch/` protobuf，实测解码：聊天/进场/点赞带昵称与等级徽章、点赞计数、消息 msgId；礼物带 giftId 可按图鉴精确取价，字段号待礼物样本校准，校验不过回退 DOM）；**兜底通道为 DOM 注入采集**（结构+文本+徽章解析）。两通道按内容键去重。注意：**浏览器指纹必须是常规 Chrome（UA 等）**——Playwright 默认 HeadlessChrome 指纹会让 im/fetch 降级为空流（已写入 BrowserInstanceManager 默认上下文）。用户等级取徽章 URL（`user_grade_level_v1_N` / `league_icon_level_N`，消息流与 DOM 同源）。**普通进场与高等级进场合并为单条 `viewer.joined`**。注入脚本不得引用模块作用域常量（注入时只序列化函数本体）。
-- **礼物名称与价值**：礼物在页面显示为图片+数量，名称/价值不在 DOM——监听页面自身 `/webcast/gift/list/`（1400+ 条，含 `name`/`diamond_count`/`image.uri`）与 `gift/exhibition` 响应构建**礼物图鉴**，按图片 URI 哈希/名称解析（diamond_count 即钻石价值）。图鉴监听须在导航前挂载；事件先到则延迟解析兜底。im/fetch 为 protobuf 消息流，可作未来增强（未采用）。
+- **捕获解析**（douyin hook，双通道）：**主通道为 IM 消息流**（`/webcast/im/fetch/` protobuf + `webcast/im/push/v2` WS 实时推送，实测解码：聊天/进场/点赞带昵称与等级徽章、点赞计数、消息 msgId；礼物带 `#2 = giftId` 可按图鉴精确取价，校验不过回退 DOM）；**兜底通道为 DOM 注入采集**（结构+文本+徽章解析）。两通道按内容键去重。注意：**浏览器指纹必须是常规 Chrome（UA 等）**——Playwright 默认 HeadlessChrome 指纹会让 im/fetch 降级为空流（已写入 BrowserInstanceManager 默认上下文）。用户等级取徽章 URL（`user_grade_level_v1_N` / `league_icon_level_N`，消息流与 DOM 同源）。**普通进场与高等级进场合并为单条 `viewer.joined`**。注入脚本不得引用模块作用域常量（注入时只序列化函数本体）。
+- **礼物名称与价值**：礼物在页面显示为图片+数量，名称/价值不在 DOM——监听页面自身 `/webcast/gift/list/`（1400+ 条，含 `name`/`diamond_count`/`image.uri`）与 `gift/exhibition` 响应构建**礼物图鉴**，按图片 URI 哈希/名称解析（diamond_count 即钻石价值）。图鉴监听须在导航前挂载；事件先到则延迟解析兜底。
 - **换皮机制实测有两类**：①皮肤=独立礼物条目（如 Thuglife 系：暖阳Thuglife 等，独立 id/图/价，条目名=主题+礼物名）；②皮肤=宿主礼物的动效资产（如 万象烟花：`asset_ids` 多资产，资产名在 `/webcast/assets/effects/`，礼物名/价仅基底一份）。**用户实测确认：换皮零加价**（万象烟花 688 钻、腾飞烟火皮肤 +0 钻），皮肤展示图独立于图鉴（实测皮肤图哈希不在 gift/list 与 assets/effects，来源为皮肤面板侧数据）。因此换皮场景价格解析安全：图不中图鉴时按名称兜底取基底/条目价即实付价；皮肤名播报需另接皮肤面板数据或消息流（待用户提供面板请求）。
 - **配置同步执行**（RuntimeConfigCache）：配置保存广播 `instance.config_changed` / `settings.changed`；执行过程统一经缓存读取最新配置（读穿 + 事件失效），WS 同步前端形成「界面改配置 → 运行时即时生效」。
-- **AI 请求**（AiClient）：上下文用 **API 消息数组**（role/content 轮次），按 maxContext 裁剪最旧非系统消息——不做历史文本拼进提示词；**关闭思考**多信号压制（`reasoning_effort:'minimal'`/`enable_thinking:false`/`chat_template_kwargs`；anthropic 显式 disabled）+ 剥离 think 标签；**默认 8 秒硬超时**（思考型模型拖到 10s+ 不可接受）。消息发送未实现（明确本期不做）。
-- **提示词**：默认模板采信成熟同类实现的约束语料（身份/用户名规则/输出规则/分类边界：欢迎 10-30 字不提消费、点赞 30 字、礼物 30-50 字不提数量只感谢不代主播发言、回复 50 字以 @开头）。**模板只承载「语气」，实例仅选择语气；等级 / 礼物价值 / 数量等数据调用时随用户消息传入（`ai/event-message.ts`），由提示词引导模型据数据区分「程度」**（价值越高越隆重、等级越高越重视）——欢迎仍为单入口合并进场。上下文由 API 消息数组承载，助手定位「代替主播」。（2026-11 用户确认：礼物取价与换皮播报按现状使用，匹配问题出现时按 Bug 处理，不列为待办。）
+- **AI 请求**（AiClient）：上下文用 **API 消息数组**（role/content 轮次），按 maxContext 裁剪最旧非系统消息——不做历史文本拼进提示词；**关闭思考**多信号压制（`reasoning_effort:'minimal'`/`enable_thinking:false`/`chat_template_kwargs`；anthropic 显式 disabled）+ 剥离 think 标签；**默认 8 秒硬超时**（思考型模型拖到 10s+ 不可接受）。
+- **提示词**：默认模板采信成熟同类实现的约束语料（身份/用户名规则/输出规则/分类边界：欢迎 10-30 字不提消费、点赞 30 字、礼物 30-50 字不提数量只感谢不代主播发言、回复 50 字以 @开头）。**模板只承载「语气」，实例持有自己的 `systemPrompt` + `userPrompt`（拷贝自程序设置，D19）；等级 / 礼物价值 / 数量等数据调用时随用户消息传入（`ai/event-message.ts`），由提示词引导模型据数据区分「程度」**（价值越高越隆重、等级越高越重视）——欢迎仍为单入口合并进场。上下文由 API 消息数组承载，助手定位「代替主播」。（2026-11 用户确认：礼物取价与换皮播报按现状使用，匹配问题出现时按 Bug 处理，不列为待办。）
 
 ## D13. 程序设置与提示词模板集中管理（2026-11，用户规范）
 
-- 决策：**程序设置**（与平台无关，单行 JSON 存 `app_settings` 表）包含：AI 开关、AI request url、AI request type（`openai | anthropic | custom`）、token、maxContext、模型，以及**四类提示词模板库**（欢迎 / 感谢点赞 / 感谢礼物 / 回复，每类多条 `{id,label,prompt}`）。`GET/PUT /api/settings`，设置页（路由 `/settings`）承载输入与编辑。
-- **实例侧取消提示词编辑**：平台配置中 AI 开启时只保留「提示词模板」下拉选择（按模块对应类别；对话 AI 触发选「回复」类），校验要求启用 AI 时必选模板；模板内容一律在程序设置中维护，实例只存模板 id。
+- 决策：**程序设置**（与平台无关，单行 JSON 存 `app_settings` 表）集中管理全局 AI 配置（开关、request url、request type `openai | anthropic | custom`、token、maxContext、模型）与默认模板库；`GET/PUT /api/settings`，设置页（路由 `/settings`）承载输入与编辑。
 - AI 可用条件（`isAiConfigured`）：AI 开关开启且 url/token/model 均非空；不满足时实例配置的 AI 开关禁用。默认 AI 字段可从 `LB_AI_*` 环境变量带入（未保存设置时的初值）。
-- 影响：原内置「性格预设」（DOUYIN_PERSONALITY_PRESETS）删除；实例配置 JSON 中 `personality/prompt` 字段由 `promptTemplateId` 取代（加载时归一化，脏数据回退默认）。
+- 影响：原内置「性格预设」（`DOUYIN_PERSONALITY_PRESETS`）删除；提示词双段化与实例独立编辑见 D19，六类提示词与五类默认消息模板见 D25。
 
 ## D12. 平台配置存储与 AI 依赖（2026-11，用户规范）
 
-- 决策：**配置结构随平台而异**（用户规范）：每平台一套 Zod schema + 默认值 + 性格预设，放在 `packages/shared/src/automation/`（前后端共享单一真相源）；实例表新增 `platform_config` 列存 JSON，API 边界用对应平台 schema 校验（`platformConfigSchemas` 映射）。抖音配置含五模块：欢迎（含等级门槛）/点赞/感谢礼物（消息组：冷却、AI 开关、模板数组+随机|顺序、性格下拉+提示词）/轮播（时间与消息数双触发条件，至少一项）/对话（AI|Webhook 触发）。**只做输入/显示/保存，不实现实际应用**。
-- AI 依赖规划：程序设置（与平台无关）将包含 AI 的 URL/Token/接口类型，**只有 AI 配置完成平台 AI 开关才可用**。程序设置界面暂不实现，先以 `GET /api/settings`（`aiConfigured`，当前取自 `LB_AI_BASE_URL`/`LB_AI_API_KEY` 环境变量）作为平台配置界面的依赖开关。
-- 约定：消息模板支持 `{user}` 占位符指代用户昵称（由未来应用层替换）；性格切换会将提示词重置为预设默认值（提示词可再编辑）。
-- 影响：新平台 = 在 shared 增加 schema/预设/默认值 + 在配置弹窗增加对应表单；实例 `platform_config` 为空时按平台默认配置回退。旧 `autoReplyEnabled` 字段删除（迁移 0002/0003，分步生成以规避 drizzle-kit 的重命名误判）。
+- 决策：**配置结构随平台而异**（用户规范）：每平台一套 Zod schema + 默认值，放在 `packages/shared/src/automation/`（前后端共享单一真相源）；实例表 `platform_config` 列存 JSON，API 边界用对应平台 schema 校验（`platformConfigSchemas` 映射）。旧 `auto_reply_enabled` 字段删除（迁移 0002/0003，分步生成以规避 drizzle-kit 的重命名误判）。
+- 影响：新平台 = 在 shared 增加 schema/默认值 + 在实例配置页增加对应表单；实例 `platform_config` 为空时按平台默认配置回退。AI 依赖开关见 D13，提示词结构与占位符见 D19/D23，关注/分享模块见 D25。
 
 ## D11. 抖音登录脚本实现方式（2026-11）
 
 - 决策：douyin 平台 login 脚本**只驱动真实页面、观察页面自身行为**，不伪造平台接口（不直接请求 `get_qrcode`/`check_qrconnect`）。入口为顶部「登录」按钮（Semi Design，需重试点击，passport 弹层异步渲染）；二维码锚定弹层内 `img[src^="data:image"]`（方形 ≥100px），弹层存在性锚定 `#douyin_login_comp_scan_title`；扫码结果监听页面自身的 `check_qrconnect` 响应（new/scanned/confirmed/expired）；登录用户名从 `user/profile/self` 等用户信息接口递归提取（实测 `user.nickname`）。契约新增 `openLogin()`（登录入口唤起）。
-- 真机验证补充（2026-11 扫码实测）：二维码 TTL 约 60 秒，过期不是终态——由 `expired` 状态触发页面「点击刷新」并继续等待（新码发 `login.qr_refreshed`）；扫码确认后页面**自动跳转**，`confirmed` 往往来不及返回，以「主框架跳转 / 登录弹层消失」判定成功（`login.scanned` 已出现时）；登录态随持久化 Profile 保活已实测通过。
+- 真机验证补充（2026-11 扫码实测）：二维码 TTL 约 60 秒，过期不是终态——由 `expired` 状态触发页面「点击刷新」并继续等待（新码发 `login.qr_refreshed`）；扫码确认后页面**自动跳转**，`confirmed` 往往来不及返回，以「主框架跳转 / 登录弹层消失」判定成功（`login.scanned` 已出现时）；登录态保活已实测通过。
 - 二维码内容实测（jsQR 解码）：编码 `https://v.douyin.com/<token>/?hide_nav_bar=1` 登录短链（与 `get_qrcode` 响应 `qrcode` 字段字节一致），**必须用抖音 APP「扫一扫」触发登录握手**；相机/微信等通用扫码器会当普通链接打开网页，轮换后旧短链同样降级为跳网页。因此**登录二维码一律在管理界面弹窗内实时展示**（WS 事件驱动自动刷新），不经聊天/截图传递，避免过期码误导。
 - 用户名提取采用**节点判定**（用户原则：不以时间窗判断，考虑网络波动）：成功节点=扫码确认/页面跳转/弹层消失；昵称节点=任一用户信息响应解析出昵称即返回（实测 `profile/self`、`im/user/info` 带昵称，`query/user`、`get_sec_ts` 不带，且到达顺序不定）；穷尽节点=已解析 3 个不同信息源仍无昵称才返回空串。时间仅作整体安全兜底（流程总超时），不参与结论判断。
 - 原因：页面自带安全签名（a_bogus/msToken），直连接口既脆弱又越界；DOM 选择器只锚定 id 与结构特征，不依赖混淆 class（`img.RhjdbXj8` 之类随时会变）。
-- 影响：抖音页面改版需回归本脚本（选择器失效时 captureQrCode 返回 null、openLogin 抛错，可见地失败而非静默）；`isLoginExpired`（直播间 HTML 判登录失效）仍为桩，随直播间 hook 一起实现。登录会话可被新会话取代：`LoginFlowSession.stop()` 全面取消（静音事件+结束等待），`LoginService` 以代次守卫旧回调，防止超时回滚写脏状态。
+- 影响：抖音页面改版需回归本脚本（选择器失效时 captureQrCode 返回 null、openLogin 抛错，可见地失败而非静默）；`isLoginExpired` 已随 hook 实现（走 request 数据判定）。登录会话可被新会话取代：`LoginFlowSession.stop()` 全面取消（静音事件+结束等待），`LoginService` 以代次守卫旧回调，防止超时回滚写脏状态。
 
 ## D10. 平台脚本包与登录流程规范（2026-11，用户规范）
 
 - 决策：平台差异按**脚本包**组织——每平台独立目录 `platforms/<id>/`，内含 `login`（登录/二维码/登录失效识别）、`hook`（直播间开播判定与消息监听）、`reply`（发弹幕）三份脚本；`platforms/template/` 为新平台模板。登录由 `login/flow.ts` 跨平台编排：进登录页 → 轮询捕获二维码（页面自动刷新时发 `login.qr_refreshed` 同步前端）→ 扫码成功取用户名写入实例 / 失败提示前端。刷新时由 hook 判定登录失效 → 实例转 `login_expired` 并暂停自动刷新。暂停语义：暂停整个实例（停止定时刷新并释放会话）。
 - 原因：各平台登录逻辑、直播间 hook、回复方式完全不同，必须按平台隔离成独立目录；登录编排、二维码同步、状态流转是跨平台共性，收敛在 core。
-- 影响：**本阶段只落地目录、契约与编排骨架，不实现任何直播间网页处理逻辑**（hook/reply/login 的网页细节保持桩实现，等用户给出各平台细节）；实例状态机扩展了 `created/logging_in/login_expired`；「实例注入脚本」= 实例装配所属平台脚本包（`InstanceScriptRuntime`）。
+- 影响：实例状态机扩展了 `created/logging_in/login_expired`；「实例注入脚本」= 实例装配所属平台脚本包（`InstanceScriptRuntime`）。
 
 ## D9. 打包与更新（2026-11，用户确认）
 
 - 决策：Windows 发布**最终采用 electron-builder**，产物为 ZIP 绿色免安装；**暂不实现自动更新**逻辑。
 - 原因：绿色免安装 + 无强制更新通道，部署与回滚都最简单；自动更新需求等产品稳定后再议。
-- 影响：`apps/desktop/electron-builder.yml` 为打包真相源；不要引入 electron-updater 等更新依赖；后续补 workspace 依赖打包与资源文件（迁移 SQL、托盘图标）的校验。
-
-## D8. 浏览器 Profile 策略（2026-11，用户确认；~~已被 D17 取代~~，保留作历史记录）
-
-- 决策：登录态靠**持久化 Profile 保活**（`data/profiles/<instanceId>`）；**一个实例独占一份 Profile，禁止多实例共用**。
-- 原因：平台登录会话绑定浏览器指纹/存储，共用会互相踢登录；独立 Profile 也是「一实例一账号一房间」模型的自然结果。
-- 影响：`BrowserInstanceManager` 以 instanceId 为 Profile 目录名，不得改为共享 userDataDir；删除实例时清理其 Profile 目录（待实现）；禁止跨实例复用 Cookie 之外的会话文件。
+- 影响：`apps/desktop/electron-builder.yml` 为打包真相源；不要引入 electron-updater 等更新依赖；打包与发布流水线落地见 D30。
 
 ## D7. Chromium 运行时分发（2026-11，用户确认）
 

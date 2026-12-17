@@ -10,7 +10,7 @@
 - 原理：通过无头浏览器（Playwright/Chromium）持续监测多个直播间，每个监控实例对应一个平台账号 + 一个直播间，全应用共享一个 Chromium 进程、实例间以 BrowserContext 隔离（登录态独立持久化，见 D17）
 - 主要能力：多直播平台支持（当前已实现抖音）、多直播间独立监控、开播状态检测、直播消息监听、欢迎观众、感谢点赞/礼物/关注/分享、轮播消息、AI 自动回复、主播指令控制、实例生命周期管理、运行状态与执行日志管理
 
-**当前阶段**：抖音平台的登录、消息捕获、发送类自动化（欢迎/点赞/感谢礼物/感谢关注/感谢分享/轮播/对话）与主播 `/stop` 指令**已实现**（真机验证覆盖登录/捕获/礼物感谢/关注感谢/分享感谢/对话；主播指令待验证）；其余平台、生产打包与自动更新等见 §10。
+**当前阶段**：抖音平台的登录、消息捕获、发送类自动化（欢迎/点赞/感谢礼物/感谢关注/感谢分享/轮播/对话）与主播 `/stop` 指令**已实现**（真机验证覆盖登录/捕获/礼物感谢/关注感谢/分享感谢/对话；主播指令待验证）；其余平台与已知风险见 §10。
 
 ## 2. 已确定的技术栈
 
@@ -53,7 +53,7 @@ apps/desktop/     Electron 壳：main.ts（窗口/托盘/内嵌 Fastify 启停�
 apps/server/      Fastify REST + WebSocket；app.ts 是 buildApp() 工厂，standalone.ts 是独立进程入口
 apps/ui/          Vue 3 管理界面（Vite + Element Plus + Pinia + Vue Router）
 packages/core/    共享业务核心（createCore() 组装）：
-  ├─ browser/     浏览器实例管理（Playwright 持久化上下文）
+  ├─ browser/     浏览器实例管理（单 Chromium + 按需 BrowserContext）与环境组件检测/下载（environment.ts）
   ├─ platforms/   平台脚本包：每平台一个目录（<id>/{login,hook,reply}.ts）；douyin/ 登录已实现，template/ 是模板
   ├─ login/       登录流程编排（二维码捕获轮询/刷新同步/扫码结果）
   ├─ scripts/     实例脚本运行环境（把平台脚本包装配到实例）
@@ -78,7 +78,7 @@ docker/           Dockerfile 与 compose
 - **平台脚本包（PlatformScriptPack）**：每平台一个目录，含 `login`（登录/二维码/登录失效识别）、`hook`（开播判定、消息监听）、`reply`（发弹幕）三份脚本；模板 `platforms/template/`。
 - **登录流程**：`login/flow.ts` 编排——进登录页 → 轮询捕获二维码（自动刷新即重发事件）→ 扫码成功取用户名 / 失败提示前端。
 - **AutomationHandler**：`name + interestedKinds + handle(event)`，按事件类型订阅分发；回复动作经平台 `reply` 脚本执行。
-- **平台配置（platformConfig）**：结构随平台而异（Zod schema / 默认值在 `packages/shared/src/automation/`），JSON 存于实例行，API 边界校验；AI 开关依赖**程序设置**的 AI 配置（`isAiConfigured`）。AI 开启时实例只**选择**程序设置中的提示词模板（`promptTemplateId`），不提供实例级提示词编辑（D13）。
+- **平台配置（platformConfig）**：结构随平台而异（Zod schema / 默认值在 `packages/shared/src/automation/`），JSON 存于实例行，API 边界校验；AI 开关依赖**程序设置**的 AI 配置（`isAiConfigured`）。AI 开启时实例持有自己的系统提示词与用户提示词（新建时拷贝程序设置默认值，实例内可独立编辑且不回写，D19）。
 - **程序设置（AppSettings）**：与平台无关，单行 JSON 存 `app_settings`——AI 开关/请求 URL/请求类型/Token/maxContext/模型 + 六类提示词模板库（欢迎/感谢点赞/感谢礼物/感谢关注/感谢分享/回复）；设置页 `/settings`。
 
 详细实体关系见 `docs/domain-model.md`。
@@ -91,8 +91,8 @@ docker/           Dockerfile 与 compose
 4. **UI 与 API 同源**：开发期 Vite 代理 `/api`、`/ws` 到后端端口（默认 3789）；生产由 Fastify 托管 `apps/ui/dist` 并做 SPA 回退。
 5. **pnpm 12 配置位置**：workspace 与构建脚本白名单（`allowBuilds`）写在 `pnpm-workspace.yaml`，不是 package.json 的 `pnpm` 字段。
 6. **Drizzle 迁移在 createDb() 启动时自动执行**，迁移 SQL 位于 `packages/core/drizzle/`，发布时必须随包携带。
-7. **Chromium 分发**：桌面端首次运行时下载；Docker 端构建期下载进镜像（已写入 Dockerfile，桌面端下载机制待实现）。
-8. **浏览器会话（D17，取代旧 Profile 策略）**：单 Chromium + BrowserContext 隔离；登录态经 storageState 落盘（`data/logins/<instanceId>.json`）；Context 按需创建（登录/运行）与释放（暂停/错误/未登录/登录失效），无活跃 Context 时关闭 Chromium。旧 Profile 目录（`data/profiles/<instanceId>`）仅作一次性迁移来源。
+7. **Chromium 分发**：桌面端首次运行时按需下载（D31）；Docker 端构建期下载进镜像（已写入 Dockerfile）。
+8. **浏览器会话（D17）**：单 Chromium + BrowserContext 隔离；登录态经 storageState 落盘（`data/logins/<instanceId>.json`）；Context 按需创建（登录/运行）与释放（暂停/错误/未登录/登录失效），无活跃 Context 时关闭 Chromium。旧 Profile 目录（`data/profiles/<instanceId>`）仅作一次性迁移来源。
 9. **打包与更新**：最终采用 electron-builder（Windows ZIP 绿色免安装）；**暂不实现自动更新**，不引入 electron-updater。发布经 tag（`vX.Y.Z`）触发的 GitHub Actions（`.github/workflows/release-windows.yml`）构建并挂到 GitHub Release，说明正文附本次变更记录（D30）。
 10. **AI 请求接口平台无关、通用**（用户规范）：`AiClient` 只负责发请求与解析响应，**不做历史裁剪等业务策略**；上下文裁剪等策略由实例层按实例配置（如「最大历史消息数」）处理后再调用（`trimChatHistory`）。
 11. **提示词 = 系统提示词 + 用户提示词**（D19）：每类 `{ systemPrompt, userPrompt }`；用户提示词是事件数据模板（`{key}` 占位符 + `[...]` 可选段）；默认值内置在程序设置，新建实例拷贝、**运行时一律读实例配置**，事件装配（`event-message.ts`）不内置提示词正文。
@@ -153,12 +153,12 @@ pnpm --filter @livebuddy/desktop package:win   # 打 Windows 免安装 ZIP（产
 
 - 平台脚本：**douyin 的 login（扫码登录）、hook 消息/事件捕获解析、reply 发送弹幕均已实现**（D11/D14 捕获解析；D20 发送=真实输入驱动 DOM，真发已验证）；登录失效识别走 request 数据（`isLoginExpired`）；其他全部平台尚未实现。数据源与已知坑见 `docs/douyin-data-sources.md`。
 - douyin 页面改版会使登录选择器失效（fail-fast 抛错/返回 null），需回归 `platforms/douyin/login.ts`。
-- **运行时编排已实现**（D16/D17，`runtime/instance-runner.ts`）：BrowserContext 按需创建/释放（登录与运行持有，暂停/错误/未登录/登录失效释放，无活跃 Context 时关闭 Chromium）、按间隔刷新网页、开播功能入口、直播间关闭事件回环、登录失效停刷。
+- **运行时编排已实现**（D17，取代 D16 的浏览器常驻时机，`runtime/instance-runner.ts`）：BrowserContext 按需创建/释放（登录与运行持有，暂停/错误/未登录/登录失效释放，无活跃 Context 时关闭 Chromium）、按间隔刷新网页、开播功能入口、直播间关闭事件回环、登录失效停刷。
 - 扫码登录全流程已真机验证（二维码展示/过期自动刷新/扫码/跳转成功/用户名提取/登录态保活）；`tools/login-lab.cjs` 是人工扫码测试工具。
 - 登录态经 storageState（cookies+localStorage）持久化，不含 IndexedDB / Service Worker 存储；若平台会话依赖这些存储可能掉登录（抖音 cookies 保活已覆盖）。旧版 Profile 在首次重建会话时自动一次性迁移。
-- 发送类自动化处理器**已实现**：欢迎/点赞/感谢礼物/感谢关注/感谢分享/轮播/AI 对话（D14/D21/D25）；主播指令 `/stop`（uid 判主播 → 置暂停 + 运行日志注明由主播暂停，D25）**待真机验证**（关注/分享感谢已真机验证无异常）。**平台配置与程序设置的输入/显示/保存已实现**（D12/D13）。实例创建为**弹窗**、实例配置为设置页（D15）；「关于」在设置页内。
+- 发送类自动化处理器**已实现**：欢迎/点赞/感谢礼物/感谢关注/感谢分享/轮播/AI 对话（D14/D21/D25）；主播指令 `/stop`（uid 判主播 → 置暂停 + 运行日志注明由主播暂停，D25）**待真机验证**（关注/分享感谢已真机验证无异常）。**平台配置与程序设置的输入/显示/保存已实现**（D12/D13/D19）。实例创建为**弹窗**、实例配置为设置页（D15）；「关于」在设置页内。
 - 实例日志的清理/滚动策略未定。
-- 打包链路已落地（D9/D30：`pnpm --filter @livebuddy/desktop package:win`，本地冒烟通过——迁移建库/令牌门禁/界面加载）；tag 触发的 GitHub Actions 发布工作流**尚未在 CI 实跑**（首推 tag 时验证）。
+- 打包链路已落地并实跑通过（D9/D30：`pnpm --filter @livebuddy/desktop package:win` 本地冒烟通过；`v1.0.0` tag 触发 GitHub Actions 构建并发布 `LiveBuddy-win-1.0.0.zip` 与 GitHub Release）。
 - 环境组件（Chromium）按需下载**已实现**（D7/D31：缺失时全界面高斯模糊遮罩引导下载 + 进度展示，Playwright CLI 子进程安装、失败换镜像重试）；**打包产物内（asar）的下载链路尚未在发布包中实测**。
 - Docker 镜像（Dockerfile 已含构建期下载 Chromium，但未在 CI 中构建验证）。
 - 持久化日志仅覆盖生命周期与登录节点事件（`LogRecorder` → `instance_logs`）；消息流水日志未实现。
