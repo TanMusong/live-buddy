@@ -195,6 +195,12 @@ function registerRoutes(app: FastifyInstance): void {
   /** 状态页指标快照：总 CPU / 内存历史曲线 + 每实例占用（采样器每秒更新） */
   app.get('/api/metrics', async () => app.core.metrics.snapshot())
 
+  /** 环境组件（Chromium）状态：缺失时前端显示下载遮罩（D7/D31） */
+  app.get('/api/environment', async () => app.core.environment.getStatus())
+
+  /** 启动环境组件下载（幂等；进度经 WebSocket 推送） */
+  app.post('/api/environment/download', async () => app.core.environment.startDownload())
+
   app.post('/api/instances', async (req, reply) => {
     const body = createInstanceSchema.parse(req.body)
     if (!app.core.platforms.has(body.platform)) {
@@ -343,8 +349,12 @@ function registerRoutes(app: FastifyInstance): void {
     const unsubscribe = app.core.events.on('*', (event) => {
       socket.send(JSON.stringify({ type: 'event', event }))
     })
+    const unsubscribeEnv = app.core.environment.subscribe((status) => {
+      socket.send(JSON.stringify({ type: 'environment', status }))
+    })
     socket.on('close', () => {
       unsubscribe()
+      unsubscribeEnv()
     })
   })
 }

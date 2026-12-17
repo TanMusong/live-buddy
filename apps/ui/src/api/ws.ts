@@ -1,11 +1,15 @@
-import type { LiveEvent } from '@livebuddy/shared'
+import type { EnvironmentStatus, LiveEvent } from '@livebuddy/shared'
 
 export type WsStatus = 'connecting' | 'open' | 'closed'
 
-type WsMessage = { type: 'hello'; message: string } | { type: 'event'; event: LiveEvent }
+type WsMessage =
+  | { type: 'hello'; message: string }
+  | { type: 'event'; event: LiveEvent }
+  | { type: 'environment'; status: EnvironmentStatus }
 
 const eventListeners = new Set<(event: LiveEvent) => void>()
 const statusListeners = new Set<(status: WsStatus) => void>()
+const environmentListeners = new Set<(status: EnvironmentStatus) => void>()
 
 let socket: WebSocket | null = null
 let status: WsStatus = 'closed'
@@ -44,6 +48,10 @@ export function connectWs(): void {
         for (const listener of eventListeners) {
           listener(parsed.event)
         }
+      } else if (parsed.type === 'environment') {
+        for (const listener of environmentListeners) {
+          listener(parsed.status)
+        }
       }
     } catch {
       // 忽略无法解析的消息
@@ -61,6 +69,12 @@ export function disconnectWs(): void {
 export function onLiveEvent(listener: (event: LiveEvent) => void): () => void {
   eventListeners.add(listener)
   return () => eventListeners.delete(listener)
+}
+
+/** 环境组件（Chromium）状态推送（下载进度等） */
+export function onEnvironmentStatus(listener: (status: EnvironmentStatus) => void): () => void {
+  environmentListeners.add(listener)
+  return () => environmentListeners.delete(listener)
 }
 
 export function onWsStatus(listener: (status: WsStatus) => void): () => void {

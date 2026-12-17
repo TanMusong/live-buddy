@@ -4,6 +4,7 @@ import { enforceAiDialoguePolicy } from './automation/ai-gate'
 import { AutomationService } from './automation/service'
 import { AvatarService } from './avatars/service'
 import { BrowserInstanceManager } from './browser/manager'
+import { EnvironmentService } from './browser/environment'
 import { createDb, type Db } from './db'
 import { LiveEventBus } from './events/bus'
 import { MonitorInstanceManager } from './instances/manager'
@@ -26,6 +27,8 @@ export interface Core {
   events: LiveEventBus
   platforms: PlatformRegistry
   browsers: BrowserInstanceManager
+  /** 环境组件（Chromium）检测与按需下载（D7/D31） */
+  environment: EnvironmentService
   instances: MonitorInstanceManager
   /** 自动化服务：事件分发给发送类处理器 + 手动发送入口 */
   automations: AutomationService
@@ -71,6 +74,7 @@ export function createCore(options: CreateCoreOptions = {}): Core {
     paths.profilesDir,
     env.LB_CHROMIUM_EXECUTABLE
   )
+  const environment = new EnvironmentService(env.LB_CHROMIUM_EXECUTABLE)
   const instances = new MonitorInstanceManager(db, events)
   const scripts = new InstanceScriptRuntime()
   const avatars = new AvatarService(instances, browsers, platforms, paths.avatarsDir, events)
@@ -109,6 +113,7 @@ export function createCore(options: CreateCoreOptions = {}): Core {
     events,
     platforms,
     browsers,
+    environment,
     instances,
     automations,
     scripts,
@@ -126,6 +131,7 @@ export function createCore(options: CreateCoreOptions = {}): Core {
       runner.stopAll()
       await login.disposeAll()
       scripts.unbindAll()
+      environment.dispose()
       await browsers.stopAll()
     }
   }
@@ -138,6 +144,7 @@ export * from './events/bus'
 export * from './platforms/types'
 export * from './platforms/registry'
 export * from './browser/manager'
+export * from './browser/environment'
 export * from './instances/manager'
 export * from './automation/registry'
 export * from './automation/service'

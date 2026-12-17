@@ -2,6 +2,12 @@
 
 按时间倒序记录会影响全局的技术选择。变更技术栈前先在此补充记录。
 
+## D31. 环境组件（Chromium）按需下载与遮罩交互（2026-11，用户要求）
+
+- **决策**：启动后界面检测 Chromium（`LB_CHROMIUM_EXECUTABLE` 覆盖路径或 Playwright 内置可执行文件）；缺失时全界面**高斯模糊遮罩**提示「需要下载环境组件」，点击后展示下载进度，就绪自动放行。下载走 **Playwright CLI 子进程**（`cli.js install chromium --no-shell`，`ELECTRON_RUN_AS_NODE=1` 拉起 `process.execPath`，桌面/Docker 同一路径，不依赖系统预装 Node），解析其非 TTY 进度输出（`|xx| N% of X MiB`）驱动进度条；默认镜像失败自动换 `PLAYWRIGHT_DOWNLOAD_HOST=https://cdn.npmmirror.com/binaries/playwright` 重试一次。`LB_CHROMIUM_EXECUTABLE` 指向的文件不存在时只提示修正配置、不提供下载（下载无法修复覆盖路径）。实现：core `EnvironmentService`（`browser/environment.ts`）+ `GET/POST /api/environment[/download]` + WS `environment` 消息 + UI `EnvironmentOverlay.vue`。
+- **原因**：安装/解压/校验逻辑复用 Playwright 自身实现（其 coreBundle 无进度回调，子进程+输出解析不依赖内部 API）；D7 的「首次运行检测 + 下载进度提示 + 失败重试/换镜像」由此落地。
+- **影响**：`--no-shell` 不下载 chrome-headless-shell（运行时 `channel: 'chromium'` 只用完整版，见 BrowserInstanceManager）；Docker 构建期已装 Chromium，遮罩自然不出现；**打包产物内（asar）CLI 拉起链路待发布包实测**。
+
 ## D30. Windows 发布流水线：tag 触发 GitHub Actions（2026-11，用户要求）
 
 - **决策**：`.github/workflows/release-windows.yml` 在推送 **`vX.Y.Z` 格式 tag** 时构建 Windows ZIP 绿色免安装包并创建 GitHub Release：附件为 `LiveBuddy-win-<version>.zip`，Release 说明正文输出**本次构建的变更记录**（自上一 tag 以来的提交清单，首个 tag 则为全部提交，并附 compare 链接），同 tag 重跑则覆盖附件与说明。版本号以 **tag 为准**（打包时经 `-c.extraMetadata.version` 写入，产物名随 tag，不依赖 package.json 版本同步）。本地打包入口 `pnpm --filter @livebuddy/desktop package:win`（先 `copy:ui` 拷贝 `apps/ui/dist` → `apps/desktop/ui/dist`，再 electron-builder）。
@@ -108,7 +114,7 @@
 - **换皮机制实测有两类**：①皮肤=独立礼物条目（如 Thuglife 系：暖阳Thuglife 等，独立 id/图/价，条目名=主题+礼物名）；②皮肤=宿主礼物的动效资产（如 万象烟花：`asset_ids` 多资产，资产名在 `/webcast/assets/effects/`，礼物名/价仅基底一份）。**用户实测确认：换皮零加价**（万象烟花 688 钻、腾飞烟火皮肤 +0 钻），皮肤展示图独立于图鉴（实测皮肤图哈希不在 gift/list 与 assets/effects，来源为皮肤面板侧数据）。因此换皮场景价格解析安全：图不中图鉴时按名称兜底取基底/条目价即实付价；皮肤名播报需另接皮肤面板数据或消息流（待用户提供面板请求）。
 - **配置同步执行**（RuntimeConfigCache）：配置保存广播 `instance.config_changed` / `settings.changed`；执行过程统一经缓存读取最新配置（读穿 + 事件失效），WS 同步前端形成「界面改配置 → 运行时即时生效」。
 - **AI 请求**（AiClient）：上下文用 **API 消息数组**（role/content 轮次），按 maxContext 裁剪最旧非系统消息——不做历史文本拼进提示词；**关闭思考**多信号压制（`reasoning_effort:'minimal'`/`enable_thinking:false`/`chat_template_kwargs`；anthropic 显式 disabled）+ 剥离 think 标签；**默认 8 秒硬超时**（思考型模型拖到 10s+ 不可接受）。消息发送未实现（明确本期不做）。
-- **提示词**：默认模板采信成熟同类实现的约束语料（身份/用户名规则/输出规则/分类边界：欢迎 10-30 字不提消费、点赞 30 字、礼物 30-50 字不提数量只感谢不代主播发言、回复 50 字以 @开头）。**模板只承载「语气」，实例仅选择语气；等级 / 礼物价值 / 数量等数据调用时随用户消息传入（`ai/event-message.ts`），由提示词引导模型据数据区分「程度」**（价值越高越隆重、等级越高越重视）——欢迎仍为单入口合并进场。上下文由 API 消息数组承载，助手定位「代替主播」。
+- **提示词**：默认模板采信成熟同类实现的约束语料（身份/用户名规则/输出规则/分类边界：欢迎 10-30 字不提消费、点赞 30 字、礼物 30-50 字不提数量只感谢不代主播发言、回复 50 字以 @开头）。**模板只承载「语气」，实例仅选择语气；等级 / 礼物价值 / 数量等数据调用时随用户消息传入（`ai/event-message.ts`），由提示词引导模型据数据区分「程度」**（价值越高越隆重、等级越高越重视）——欢迎仍为单入口合并进场。上下文由 API 消息数组承载，助手定位「代替主播」。（2026-11 用户确认：礼物取价与换皮播报按现状使用，匹配问题出现时按 Bug 处理，不列为待办。）
 
 ## D13. 程序设置与提示词模板集中管理（2026-11，用户规范）
 
@@ -155,7 +161,7 @@
 
 - 决策：**桌面端首次运行时下载** Chromium；**Docker 端构建期下载**进镜像（Dockerfile 的 `playwright install chromium` 即此策略）。
 - 原因：桌面 ZIP 保持小体积、避免随包冗余；Docker 镜像自包含、启动无外网依赖。
-- 影响：桌面端需要「首次运行检测 + 下载进度提示 + 失败重试/换镜像」机制（**尚未实现**）；实现时优先复用 Playwright 的浏览器下载通道并支持 `LB_CHROMIUM_EXECUTABLE` 覆盖；离线部署场景预留手动放置浏览器的说明。
+- 影响：桌面端需要「首次运行检测 + 下载进度提示 + 失败重试/换镜像」机制（已实现，见 D31）；实现时优先复用 Playwright 的浏览器下载通道并支持 `LB_CHROMIUM_EXECUTABLE` 覆盖；离线部署场景预留手动放置浏览器的说明。
 
 ## D6. Drizzle 迁移在启动时自动执行（2026-11）
 

@@ -68,6 +68,29 @@ export interface MetricsSnapshot {
   contexts: ContextMetrics[]
 }
 
+/** 环境组件（Chromium）状态（D7/D31：桌面端首次运行下载环境组件） */
+export interface EnvironmentStatus {
+  /** 运行环境是否就绪（Chromium 可用） */
+  ready: boolean
+  /**
+   * 状态：ready 就绪 / missing 待下载 / downloading 下载中 /
+   * failed 下载失败 / override_missing LB_CHROMIUM_EXECUTABLE 指向的文件不存在
+   */
+  state: 'ready' | 'missing' | 'downloading' | 'failed' | 'override_missing'
+  /** 就绪时的可执行文件路径（便于排查） */
+  executablePath?: string
+  /** 状态说明 / 失败原因 */
+  message?: string
+  /** 下载进度（downloading 时给出） */
+  progress?: {
+    percent: number
+    /** 当前下载组件名（如 Chromium） */
+    label?: string
+    /** 该组件总大小（MiB） */
+    totalMb?: number
+  }
+}
+
 /** 运行日志条目（最近运行日志面板） */
 export interface LogRecord {
   id: string

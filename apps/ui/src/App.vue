@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { connectWs, disconnectWs, onLiveEvent } from '@/api/ws'
+import EnvironmentOverlay from '@/components/EnvironmentOverlay.vue'
 import { useAppStore } from '@/stores/app'
 import { useLoginStore } from '@/stores/login'
 
@@ -93,6 +94,9 @@ onUnmounted(() => {
         <router-view />
       </section>
     </main>
+
+    <!-- 环境组件（Chromium）未就绪时全界面模糊遮罩（D7/D31） -->
+    <EnvironmentOverlay />
   </div>
 </template>
 

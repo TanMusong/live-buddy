@@ -2,6 +2,7 @@ import type {
   ApiError,
   ApiHealth,
   AppSettings,
+  EnvironmentStatus,
   LogRecord,
   MetricsSnapshot,
   MonitorInstance,
@@ -107,5 +108,10 @@ export const api = {
     }),
   listLogs: (limit = 20) => request<LogRecord[]>(`/api/logs?limit=${limit}`),
   /** 状态页指标快照：总 CPU / 内存曲线 + 每实例占用 */
-  getMetrics: () => request<MetricsSnapshot>('/api/metrics')
+  getMetrics: () => request<MetricsSnapshot>('/api/metrics'),
+  /** 环境组件（Chromium）状态 */
+  getEnvironment: () => request<EnvironmentStatus>('/api/environment'),
+  /** 启动环境组件下载（进度经 WebSocket 推送） */
+  downloadEnvironment: () =>
+    request<EnvironmentStatus>('/api/environment/download', { method: 'POST' })
 }
