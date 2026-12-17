@@ -12,6 +12,7 @@ import {
 } from '@livebuddy/shared'
 import { api } from '@/api/client'
 import TemplateListEditor from '@/components/config/TemplateListEditor.vue'
+import { openExternal } from '@/utils/room'
 
 type SectionId =
   | 'ai'
@@ -32,6 +33,14 @@ const aiErrors = ref<Set<string>>(new Set())
 const aiTesting = ref(false)
 /** 一次成功请求的生成耗时（秒；表现实际应用中回复消息的生成时间，成功后显示在按钮左侧） */
 const aiElapsedSec = ref<number | null>(null)
+
+/** 打开「关于」页里的外链（地址取自 href，单一来源） */
+function openLink(event: MouseEvent): void {
+  const anchor = event.currentTarget as HTMLAnchorElement | null
+  if (anchor?.href) {
+    openExternal(anchor.href)
+  }
+}
 
 /** 消息模板分节 → defaultTemplates 分类键 */
 const TEMPLATE_SECTION_KEYS = {
@@ -437,15 +446,34 @@ async function testAi(): Promise<void> {
                 <div class="setting-copy">
                   <div class="setting-title">简介</div>
                   <div class="setting-desc">
-                    通过环境持续监测直播间，提供欢迎、感谢礼物、轮播消息与 AI 自动回复等能力。
-                    支持桌面端（Electron）与 Docker 端部署，多直播间独立监控、独立登录会话。
+                    7×24小时盯紧直播间动态，自动送上欢迎、感谢礼物和定时轮播，还能用 AI
+                    智能回复观众提问。支持同时看管多个直播间，每个账号独立运行、互不干扰。
+                    <br />
+                    帮助联系：<a
+                      class="setting-link"
+                      href="https://www.douyin.com/user/MS4wLjABAAAAFUive0qpYH2_cLaEnWOUsnTGKWTZ_4u0ZaS-YobOfzY"
+                      @click.prevent="openLink"
+                      >#小助理</a
+                    >
                   </div>
                 </div>
               </div>
               <div class="setting-row">
                 <div class="setting-copy">
-                  <div class="setting-title">当前状态</div>
-                  <div class="setting-desc">骨架与配置阶段：直播监控业务仍在开发中</div>
+                  <div class="setting-title">感谢以下主播协助测试</div>
+                  <div class="setting-desc">
+                    <a
+                      class="setting-link"
+                      href="https://live.douyin.com/999283118898"
+                      @click.prevent="openLink"
+                      >#风见</a
+                    >、<a
+                      class="setting-link"
+                      href="https://live.douyin.com/122357008741"
+                      @click.prevent="openLink"
+                      >#林锦彦🔆</a
+                    >
+                  </div>
                 </div>
               </div>
             </div>

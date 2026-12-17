@@ -127,6 +127,17 @@
   line-height: 1.5;
 }
 
+/* 关于页外链（桌面端经系统浏览器打开） */
+.setting-desc .setting-link {
+  color: var(--lb-accent);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.setting-desc .setting-link:hover {
+  text-decoration: underline;
+}
+
 .control {
   width: 220px;
   flex: none;

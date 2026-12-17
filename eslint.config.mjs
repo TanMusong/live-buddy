@@ -30,7 +30,9 @@ export default tseslint.config(
         clearInterval: 'readonly',
         setTimeout: 'readonly',
         clearTimeout: 'readonly',
-        HTMLCanvasElement: 'readonly'
+        HTMLCanvasElement: 'readonly',
+        HTMLAnchorElement: 'readonly',
+        MouseEvent: 'readonly'
       }
     },
     rules: {
