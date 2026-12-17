@@ -1,72 +1,55 @@
 # LiveBuddy（播伴）
 
-多平台直播间自动化助手。通过无头浏览器持续监测多个直播间，提供欢迎观众、感谢礼物、轮播消息、AI 自动回复等自动化能力。
+多平台直播间自动化助手。帮你 7×24 小时盯紧直播间动态，自动欢迎观众、感谢点赞/礼物/关注/分享、定时轮播消息，还能接入 AI 智能回复观众提问。
 
-> **当前状态**：项目骨架阶段。工程体系（构建、API、界面、数据层、桌面壳）已可运行，直播业务功能尚未实现。
+## 主要功能
 
-## 功能规划
+- **多直播间独立托管**：支持同时添加并看管多个直播间，每个账号独立扫码登录、独立运行，互不干扰；支持随时暂停、恢复或注销登录。
+- **自动欢迎观众**：按观众等级门槛自动发送欢迎语，支持设置粉丝团用户免等级门槛，可自定义多条欢迎词并选择顺序或随机发送。
+- **自动互动感谢**：自动感谢观众的点赞、礼物、关注与分享，支持自定义消息模板与发送频率控制。
+- **定时轮播消息**：按时间间隔或观众发言条数自动循环发送公告、引导语，支持顺序或随机轮播。
+- **AI 智能互动**：支持接入兼容 OpenAI / Anthropic 等通用接口的 AI 服务，内置欢迎、点赞、礼物、关注、分享、回复六类提示词模板，支持多轮上下文记忆与在线测试。
+- **主播指令控制**：支持主播在直播间发送 `/stop` 指令远程暂停对应实例。
+- **状态与日志监控**：实时查看 CPU / 内存占用曲线、各直播间运行状态（正在执行 / 待机 / 暂停 / 登录失效等）以及事件与运行日志。
 
-- 多直播平台支持（Platform Adapter 隔离平台差异）
-- 多直播间独立监控（每实例独立 Chromium 进程与登录 Profile）
-- 直播开播状态检测、直播消息监听
-- 欢迎观众 / 感谢礼物 / 轮播消息 / AI 自动回复
-- 实例创建、删除、暂停、恢复；运行状态与执行日志管理
+> 当前已支持**抖音**平台，更多平台持续规划中。
 
-## 技术栈
+## 下载与安装（Windows 桌面端）
 
-TypeScript · Electron · Vue 3 · Vite · Element Plus · Pinia · Vue Router · Fastify · Playwright · SQLite（better-sqlite3）· Drizzle ORM · Zod · pnpm
+1. 前往本仓库的 **Releases** 页面，下载最新的 `LiveBuddy-win-<版本号>.zip` 压缩包。
+2. 将压缩包解压到任意文件夹，双击运行 `LiveBuddy.exe` 即可使用（绿色免安装，无需额外安装 Node.js）。
+3. **首次运行提示**：如果本机尚未安装浏览器运行组件（Chromium），软件会弹出引导窗口，点击 **「下载环境组件」** 等待下载完成即可自动进入主界面；若默认下载源较慢，程序会自动切换备用镜像重试。
 
-## 环境要求
+**系统要求**：Windows 10 / 11（64 位）
 
-- Node.js ≥ 22.12（开发使用 26.x 验证通过）
-- pnpm ≥ 10（`npm i -g pnpm`）
-- Windows 10/11 x64（桌面端）或 Docker（服务端）
-- 网络可访问 npm 镜像与 Electron/Playwright 二进制镜像（项目 `.npmrc` 已配置）
+## 快速上手
 
-## 快速开始
+1. **添加直播间**：打开「直播实例」页面，点击新建实例，选择平台（抖音）并粘贴直播间链接。
+2. **扫码登录**：点击实例上的「登录」，使用对应账号的手机客户端扫码完成授权。
+3. **配置自动化**：进入实例设置，按需开启欢迎、点赞、礼物/关注/分享感谢、轮播消息或 AI 对话，修改后点击「保存设置」。
+4. **开始托管**：登录成功后，实例会自动监测开播状态，开播后自动执行已启用的互动功能。
+5. **后台运行**：点击窗口关闭按钮会自动最小化到系统托盘继续运行；如需彻底退出，请右键系统托盘图标选择「退出」。
 
-```bash
-pnpm install                                        # 安装依赖
-pnpm --filter @livebuddy/core exec playwright install chromium   # 下载 Chromium
-pnpm dev                                            # 桌面开发：Vite + Electron(内嵌 Fastify)
-pnpm dev:server                                     # 仅后端（Docker 同款运行方式）
-```
+## Docker 部署（可选）
 
-开发端口：前端 `http://localhost:5173`，API `http://127.0.0.1:3789`（`/api/health` 可用）。
-
-## 常用命令
-
-| 命令                                        | 说明                           |
-| ------------------------------------------- | ------------------------------ |
-| `pnpm build`                                | 全量构建（后端 TS + 前端产物） |
-| `pnpm typecheck`                            | 类型检查                       |
-| `pnpm lint` / `pnpm format`                 | ESLint / Prettier              |
-| `pnpm --filter @livebuddy/core db:generate` | 修改数据表结构后生成迁移       |
-
-## Docker 运行（预留）
+如果你希望在 Linux 服务器或 NAS 上通过浏览器访问使用，可以使用 Docker Compose 一键启动：
 
 ```bash
 docker compose -f docker/docker-compose.yml up -d --build
-# 管理界面: http://localhost:3789
 ```
 
-数据保存在 `livebuddy-data` 卷（容器内 `/data`），与桌面端完全独立。
+启动后在浏览器访问 `http://localhost:3789` 即可打开管理界面，所有配置与登录数据独立保存在 `livebuddy-data` 数据卷中。
 
-## 目录结构
+## 数据与隐私
 
-```
-apps/desktop/    Electron 桌面壳（窗口、托盘、内嵌 Fastify）
-apps/server/     Fastify REST + WebSocket
-apps/ui/         Vue 3 管理界面
-packages/core/   业务核心（浏览器实例、平台适配、事件、自动化、SQLite）
-packages/shared/ 公共类型与工具
-docs/            架构 / 决策 / 领域模型
-docker/          Dockerfile 与 compose
-```
+- 所有实例配置、登录态与运行日志均保存在本地（桌面端位于程序目录下的 `data/` 文件夹），不会上传到第三方服务器。
+- AI 互动功能默认关闭；仅在你主动开启并填写接口配置后，才会向你指定的 AI 服务发送请求。
 
-## 文档
+## 帮助与反馈
 
-- [AGENTS.md](AGENTS.md) — 项目约定与 AI Agent 指引
-- [docs/architecture.md](docs/architecture.md) — 整体架构
-- [docs/decisions.md](docs/decisions.md) — 重要技术决策
-- [docs/domain-model.md](docs/domain-model.md) — 核心业务概念与实体关系
+- 使用帮助与联系：[#小助理](https://www.douyin.com/user/MS4wLjABAAAAFUive0qpYH2_cLaEnWOUsnTGKWTZ_4u0ZaS-YobOfzY)
+- 问题反馈与建议：欢迎在仓库 Issues 中提交
+
+---
+
+> 开发者文档：[AGENTS.md](AGENTS.md) · [docs/architecture.md](docs/architecture.md) · [docs/decisions.md](docs/decisions.md) · [docs/domain-model.md](docs/domain-model.md)
