@@ -47,7 +47,6 @@ docker compose -f docker/docker-compose.yml up -d --build
 
 ## 帮助与反馈
 
-- 使用帮助与联系：[#小助理](https://www.douyin.com/user/MS4wLjABAAAAFUive0qpYH2_cLaEnWOUsnTGKWTZ_4u0ZaS-YobOfzY)
 - 问题反馈与建议：欢迎在仓库 Issues 中提交
 
 ---
