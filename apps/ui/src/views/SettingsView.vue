@@ -453,7 +453,29 @@ async function testAi(): Promise<void> {
                       class="setting-link"
                       href="https://www.douyin.com/user/MS4wLjABAAAAFUive0qpYH2_cLaEnWOUsnTGKWTZ_4u0ZaS-YobOfzY"
                       @click.prevent="openLink"
-                      >#小助理</a
+                      >#抖音</a
+                    >
+                  </div>
+                </div>
+              </div>
+              <div class="setting-row">
+                <div class="setting-copy">
+                  <div class="setting-title">作者与支持</div>
+                  <div class="setting-desc">
+                    播伴由个人独立开发与维护，如果它帮到了你的直播，欢迎打赏支持持续更新。
+                    <br />
+                    <a
+                      class="setting-link"
+                      href="https://tanmusong.github.io/"
+                      @click.prevent="openLink"
+                      >个人主页</a
+                    >
+                    ·
+                    <a
+                      class="setting-link"
+                      href="https://afdian.com/a/tanmusong"
+                      @click.prevent="openLink"
+                      >打赏支持</a
                     >
                   </div>
                 </div>
